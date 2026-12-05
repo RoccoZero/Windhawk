@@ -17,9 +17,14 @@ Hold a letter and press **Space**. While holding the letter, use Space or the
 arrow keys to select a character, then release the letter to insert it.
 For example, hold **G**, press Space and release **G** to type **ğ**.
 In hold-only mode, press Space or an arrow after the picker appears to make a selection.
+For **Custom hotkey**, hold the base key for the input delay, then press your
+chosen key or combination. Press it again or use the arrows to change the selection.
 
 Turkish is enabled by default. To enable more sets, open Settings, click
 **Add new item** under **Character sets**, and choose a set in the new row.
+Under **Input languages**, choose which Windows input languages can open the
+picker. To allow English only, select **English**. Add more rows to allow
+multiple languages, or choose **Any language** to allow all layouts.
 Choose **All character sets** to enable every set. The default entry uses
 your previous selection when upgrading from a version with a text field or
 checkboxes. To use Turkish only, select **Turkish** explicitly.
@@ -42,6 +47,15 @@ which builds on Damien Leroy's PowerAccent. The picker is native Win32.
     - arrows: Left or Right arrow
     - either: Space or arrow keys
     - hold: Hold the base key
+    - custom: Custom hotkey
+- CustomHotkey: F8
+  $name: Custom hotkey
+  $description: "Enter a key name or shortcut such as F8, Ctrl+Space, or Ctrl+Shift+K."
+  #! $format: hotkey
+  #! $showIf: {Activation: custom}
+- HoldDuration: 500
+  $name: Hold duration (ms)
+  $description: Delay when the base key itself opens the picker.
 - SelectedCharacterSets: [default]
   $name: Character sets
   $description: Add a row and choose a set from the list. Use the arrow beside a row to remove it.
@@ -96,12 +110,52 @@ which builds on Damien Leroy's PowerAccent. The picker is native Win32.
     - "TK": Turkish
     - "VI": Vietnamese
     - "CY": Welsh
+- InputLanguages: [""]
+  $name: Input languages
+  $description: Choose which Windows input languages can open the picker. Add a row for each language.
+  #! $dynamicSelect: true
+  $options:
+    - "": Choose an input language to allow
+    - "any": Any language
+    - "ar": Arabic
+    - "be": Belarusian
+    - "bg": Bulgarian
+    - "zh": Chinese
+    - "hr": Croatian
+    - "cs": Czech
+    - "da": Danish
+    - "nl": Dutch
+    - "en": English
+    - "et": Estonian
+    - "fi": Finnish
+    - "fr": French
+    - "de": German
+    - "el": Greek
+    - "he": Hebrew
+    - "hu": Hungarian
+    - "is": Icelandic
+    - "it": Italian
+    - "ja": Japanese
+    - "ko": Korean
+    - "lt": Lithuanian
+    - "lv": Latvian
+    - "nb": Norwegian (Bokmål)
+    - "nn": Norwegian (Nynorsk)
+    - "pl": Polish
+    - "pt": Portuguese
+    - "ro": Romanian
+    - "ru": Russian
+    - "sr": Serbian
+    - "sk": Slovak
+    - "sl": Slovenian
+    - "es": Spanish
+    - "sv": Swedish
+    - "tr": Turkish
+    - "uk": Ukrainian
+    - "vi": Vietnamese
 - InputDelay: 100
   $name: Input delay (ms)
   $description: Minimum base-key hold for activation with Space or an arrow.
-- HoldDuration: 500
-  $name: Hold duration (ms)
-  $description: Delay when the base key itself opens the picker.
 - Position: center
   $name: Picker position
   $options:
@@ -122,9 +176,9 @@ which builds on Damien Leroy's PowerAccent. The picker is native Win32.
   $name: Sort by usage frequency
 - StartFromLeft: false
   $name: Start selection from the left
-- ExcludedApps: ""
+- ExcludedApplications: [""]
   $name: Excluded applications
-  $description: Separate executable names or parts of names with commas or new lines.
+  $description: "Enter one executable name or partial name per row, for example: notepad.exe. Use Add new item to add another row."
 */
 // ==/WindhawkModSettings==
 
@@ -730,14 +784,21 @@ constexpr CharacterSet kCharacterSets[] = {
 };
 
 
-enum class Activation { Space, Arrows, Either, Hold };
+enum class Activation { Space, Arrows, Either, Hold, Custom };
 enum class Position { TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight };
+
+struct Hotkey {
+    UINT key = 0;
+    UINT modifiers = 0;
+};
 
 struct Settings {
     Activation activation = Activation::Space;
+    Hotkey customHotkey;
     Position position = Position::Center;
     int delay = 100;
     int holdDuration = 500;
+    std::vector<std::wstring> inputLanguages;
     bool skipGames = true;
     bool showUnicode = false;
     bool sortByUsage = false;
@@ -750,6 +811,7 @@ struct Settings {
 struct Target {
     HWND window{};
     HWND focus{};
+    HKL layout{};
     bool operator==(const Target&) const = default;
 };
 
@@ -776,6 +838,7 @@ std::array<bool, 256> g_keyDown;
 std::array<bool, 256> g_swallowed;
 UINT g_owner;
 UINT g_firstTrigger;
+bool g_ownerUppercase;
 std::array<bool, 2> g_navigationShift;
 ULONGLONG g_pressedAt;
 ULONGLONG g_showAt;
@@ -829,13 +892,13 @@ std::wstring ToUpper(std::wstring value) {
     return value;
 }
 
-std::vector<std::wstring> ReadSelectedCharacterSets() {
+std::vector<std::wstring> ReadSettingRows(PCWSTR format) {
     std::vector<std::wstring> selected;
-    // The Windhawk editor stores an empty string if the prompt is selected.
-    // Keep looking for sets in later rows because empty and missing values read the same.
+    // Windhawk returns the same value for an empty row and a missing row.
+    // Keep reading because a later row can still contain a value.
     constexpr int maxRows = 256;
     for (int index = 0; index < maxRows; ++index) {
-        PCWSTR setting = Wh_GetStringSetting(L"SelectedCharacterSets[%d]", index);
+        PCWSTR setting = Wh_GetStringSetting(format, index);
         if (*setting) selected.emplace_back(setting);
         Wh_FreeStringSetting(setting);
     }
@@ -863,12 +926,97 @@ std::vector<std::wstring> ReadPreviousCharacterSets() {
     return {L"TK"};
 }
 
+UINT ModifierForKey(UINT key) {
+    switch (key) {
+        case VK_CONTROL:
+        case VK_LCONTROL:
+        case VK_RCONTROL:
+            return MOD_CONTROL;
+        case VK_MENU:
+        case VK_LMENU:
+        case VK_RMENU:
+            return MOD_ALT;
+        case VK_SHIFT:
+        case VK_LSHIFT:
+        case VK_RSHIFT:
+            return MOD_SHIFT;
+        case VK_LWIN:
+        case VK_RWIN:
+            return MOD_WIN;
+    }
+    return 0;
+}
+
+UINT ParseHotkeyKey(const std::wstring& text) {
+    if (text.size() == 1) {
+        const wchar_t ch = towupper(text.front());
+        if (ch >= L'A' && ch <= L'Z') return ch;
+    }
+
+    auto number = [](const wchar_t* start) -> UINT {
+        if (*start < L'0' || *start > L'9') return 0;
+        wchar_t* end;
+        const auto result = wcstoul(start, &end, 10);
+        return *end == L'\0' && result < 256 ? static_cast<UINT>(result) : 0;
+    };
+    if (text.size() > 1 && (text.front() == L'F' || text.front() == L'f')) {
+        UINT function = number(text.c_str() + 1);
+        if (function >= 1 && function <= 24) return VK_F1 + function - 1;
+    }
+
+    constexpr std::pair<std::wstring_view, UINT> keys[] = {
+        {L"Space", VK_SPACE}, {L"Tab", VK_TAB}, {L"Enter", VK_RETURN}, {L"Escape", VK_ESCAPE},
+        {L"Left", VK_LEFT}, {L"Right", VK_RIGHT}, {L"Up", VK_UP}, {L"Down", VK_DOWN},
+        {L"Home", VK_HOME}, {L"End", VK_END}, {L"PageUp", VK_PRIOR}, {L"PageDown", VK_NEXT},
+        {L"Insert", VK_INSERT}, {L"Delete", VK_DELETE}, {L"Backspace", VK_BACK},
+    };
+    for (const auto& [name, key] : keys) {
+        if (Equal(text, name)) return key;
+    }
+
+    return number(text.c_str());
+}
+
+Hotkey ParseHotkey(std::wstring_view text) {
+    Hotkey hotkey;
+    while (!text.empty()) {
+        size_t separator = text.find(L'+');
+        auto part = text.substr(0, separator);
+        const size_t start = part.find_first_not_of(L" \t");
+        if (start == part.npos) return {};
+        part = part.substr(start, part.find_last_not_of(L" \t") - start + 1);
+
+        if (separator == text.npos) {
+            hotkey.key = ParseHotkeyKey(std::wstring(part));
+            if (hotkey.key < VK_BACK || ModifierForKey(hotkey.key) || hotkey.key == VK_PACKET || hotkey.key == VK_PROCESSKEY) {
+                return {};
+            }
+            return hotkey;
+        }
+
+        UINT modifier;
+        if (Equal(part, L"Ctrl")) modifier = MOD_CONTROL;
+        else if (Equal(part, L"Alt")) modifier = MOD_ALT;
+        else if (Equal(part, L"Shift")) modifier = MOD_SHIFT;
+        else if (Equal(part, L"Win")) modifier = MOD_WIN;
+        else return {};
+        if (hotkey.modifiers & modifier) return {};
+        hotkey.modifiers |= modifier;
+        text.remove_prefix(separator + 1);
+    }
+    return {};
+}
+
 void LoadSettings() {
     auto settings = std::make_unique<Settings>();
     auto activation = ReadStringSetting(L"Activation");
     if (activation == L"arrows") settings->activation = Activation::Arrows;
     if (activation == L"either") settings->activation = Activation::Either;
     if (activation == L"hold") settings->activation = Activation::Hold;
+    if (activation == L"custom") {
+        settings->activation = Activation::Custom;
+        settings->customHotkey = ParseHotkey(ReadStringSetting(L"CustomHotkey"));
+    }
 
     constexpr std::wstring_view positions[] = {
         L"topLeft", L"top", L"topRight", L"left", L"center", L"right",
@@ -880,13 +1028,22 @@ void LoadSettings() {
 
     settings->delay = std::clamp(Wh_GetIntSetting(L"InputDelay"), 0, 2000);
     settings->holdDuration = std::clamp(Wh_GetIntSetting(L"HoldDuration"), 100, 5000);
+    settings->inputLanguages = ReadSettingRows(L"InputLanguages[%d]");
+    if (std::find(settings->inputLanguages.begin(), settings->inputLanguages.end(), L"any") != settings->inputLanguages.end()) {
+        settings->inputLanguages.clear();
+    } else if (settings->inputLanguages.empty() && ReadStringSetting(L"KeyboardLayout") == L"english") {
+        settings->inputLanguages.emplace_back(L"en");
+    }
     settings->skipGames = Wh_GetIntSetting(L"SkipGames");
     settings->showUnicode = Wh_GetIntSetting(L"ShowUnicode");
     settings->sortByUsage = Wh_GetIntSetting(L"SortByUsage");
     settings->startFromLeft = Wh_GetIntSetting(L"StartFromLeft");
-    settings->excludedApps = Split(ReadStringSetting(L"ExcludedApps"));
+    for (const auto& row : ReadSettingRows(L"ExcludedApplications[%d]")) {
+        const auto names = Split(row);
+        settings->excludedApps.insert(settings->excludedApps.end(), names.begin(), names.end());
+    }
 
-    const auto selected = ReadSelectedCharacterSets();
+    const auto selected = ReadSettingRows(L"SelectedCharacterSets[%d]");
     const bool selectAll = std::find(selected.begin(), selected.end(), L"all") != selected.end();
     const bool usePrevious = !selectAll && std::find(selected.begin(), selected.end(), L"default") != selected.end();
     const auto previous = usePrevious ? ReadPreviousCharacterSets() : std::vector<std::wstring>{};
@@ -950,11 +1107,60 @@ void SaveUsage() {
     Wh_SetStringValue(L"Usage", saved.c_str());
 }
 
+bool GetLayoutLanguageInfo(HKL layout, LCTYPE field, PWSTR value, int length) {
+    if (!layout) return false;
+    const LANGID language = LOWORD(reinterpret_cast<ULONG_PTR>(layout));
+    return GetLocaleInfoW(MAKELCID(language, SORT_DEFAULT), field, value, length) != 0;
+}
+
+void UpdateInputLanguageOptions() {
+    const int count = GetKeyboardLayoutList(0, nullptr);
+    if (count <= 0) return;
+    std::vector<HKL> layouts(count);
+    const int copied = GetKeyboardLayoutList(count, layouts.data());
+    if (copied <= 0) return;
+
+    constexpr wchar_t indexKey[] = L"InputLanguageOptions";
+    constexpr wchar_t optionPrefix[] = L"::wh_select_option::InputLanguages::";
+    std::vector<std::wstring> published;
+
+    for (int i = 0; i < copied; ++i) {
+        wchar_t code[16];
+        wchar_t label[LOCALE_NAME_MAX_LENGTH];
+        if (!GetLayoutLanguageInfo(layouts[i], LOCALE_SISO639LANGNAME, code, ARRAYSIZE(code)) ||
+            std::find(published.begin(), published.end(), code) != published.end() ||
+            !GetLayoutLanguageInfo(layouts[i], LOCALE_SENGLANGUAGE, label, ARRAYSIZE(label))) {
+            continue;
+        }
+        std::wstring key = std::wstring(optionPrefix) + code;
+        if (Wh_SetStringValue(key.c_str(), label)) published.emplace_back(code);
+    }
+
+    // Windhawk 2.0 reads dynamic dropdown options from mod storage.
+    wchar_t previous[2048]{};
+    Wh_GetStringValue(indexKey, previous, ARRAYSIZE(previous));
+    for (const auto& code : Split(previous)) {
+        if (std::find(published.begin(), published.end(), code) == published.end()) {
+            Wh_DeleteValue((std::wstring(optionPrefix) + code).c_str());
+        }
+    }
+    std::wstring index;
+    for (const auto& code : published) {
+        index += code;
+        index += L',';
+    }
+    Wh_SetStringValue(indexKey, index.c_str());
+}
+
 Target CurrentTarget() {
     Target target{GetForegroundWindow()};
     if (target.window) {
-        GUITHREADINFO info{sizeof(info)};
-        if (GetGUIThreadInfo(GetWindowThreadProcessId(target.window, nullptr), &info)) target.focus = info.hwndFocus;
+        DWORD thread = GetWindowThreadProcessId(target.window, nullptr);
+        if (thread) {
+            GUITHREADINFO info{sizeof(info)};
+            if (GetGUIThreadInfo(thread, &info)) target.focus = info.hwndFocus;
+            if (!g_settings.inputLanguages.empty()) target.layout = GetKeyboardLayout(thread);
+        }
     }
     return target;
 }
@@ -988,30 +1194,68 @@ bool AllowActivation(HWND window) {
     return true;
 }
 
-void AppendKey(std::vector<INPUT>& inputs, WORD key, WORD scan = 0, DWORD flags = 0) {
+bool Down(int key) {
+    return (GetAsyncKeyState(key) & 0x8000) != 0;
+}
+
+UINT ActiveModifiers() {
+    UINT modifiers = 0;
+    if (Down(VK_CONTROL)) modifiers |= MOD_CONTROL;
+    if (Down(VK_MENU)) modifiers |= MOD_ALT;
+    if (Down(VK_SHIFT)) modifiers |= MOD_SHIFT;
+    if (Down(VK_LWIN) || Down(VK_RWIN)) modifiers |= MOD_WIN;
+    return modifiers;
+}
+
+INPUT KeyEvent(WORD key, WORD scan, DWORD flags) {
     INPUT input{};
     input.type = INPUT_KEYBOARD;
     input.ki.wVk = key;
     input.ki.wScan = scan;
     input.ki.dwFlags = flags;
-    inputs.push_back(input);
-    input.ki.dwFlags |= KEYEVENTF_KEYUP;
-    inputs.push_back(input);
+    return input;
 }
 
-bool Insert(UINT trigger, std::wstring_view character) {
+void AppendKey(std::vector<INPUT>& inputs, WORD key, WORD scan = 0, DWORD flags = 0) {
+    inputs.push_back(KeyEvent(key, scan, flags));
+    inputs.push_back(KeyEvent(key, scan, flags | KEYEVENTF_KEYUP));
+}
+
+bool Insert(UINT trigger, std::wstring_view character, bool releaseModifiers = false) {
     std::vector<INPUT> inputs;
     if (trigger) {
         AppendKey(inputs, static_cast<WORD>(trigger), 0, trigger == VK_SPACE ? 0 : KEYEVENTF_EXTENDEDKEY);
     } else {
         const Target target = CurrentTarget();
+        std::vector<INPUT> restore;
+        if (releaseModifiers) {
+            constexpr std::pair<WORD, DWORD> keys[] = {
+                {VK_LSHIFT, 0}, {VK_RSHIFT, 0}, {VK_LCONTROL, 0}, {VK_RCONTROL, KEYEVENTF_EXTENDEDKEY},
+                {VK_LMENU, 0}, {VK_RMENU, KEYEVENTF_EXTENDEDKEY}, {VK_LWIN, KEYEVENTF_EXTENDEDKEY}, {VK_RWIN, KEYEVENTF_EXTENDEDKEY},
+            };
+            for (const auto& [key, flags] : keys) {
+                if (Down(key)) {
+                    inputs.push_back(KeyEvent(key, 0, flags | KEYEVENTF_KEYUP));
+                    restore.push_back(KeyEvent(key, 0, flags));
+                }
+            }
+        }
+
         AppendKey(inputs, VK_BACK);
-        if (SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT)) != inputs.size()) return false;
+        const UINT backCount = static_cast<UINT>(inputs.size());
+        const UINT sent = SendInput(backCount, inputs.data(), sizeof(INPUT));
         inputs.clear();
         // Windows Terminal needs the Backspace and Unicode events in separate batches.
-        Sleep(1);
-        if (CurrentTarget() != target) return false;
-        for (wchar_t codeUnit : character) AppendKey(inputs, 0, codeUnit, KEYEVENTF_UNICODE);
+        if (sent == backCount) Sleep(1);
+        const bool replace = sent == backCount && CurrentTarget() == target;
+        if (replace) {
+            for (wchar_t codeUnit : character) AppendKey(inputs, 0, codeUnit, KEYEVENTF_UNICODE);
+        }
+        if (sent < restore.size()) restore.resize(sent);
+        inputs.insert(inputs.end(), restore.rbegin(), restore.rend());
+        const UINT count = static_cast<UINT>(inputs.size());
+        if (count == 0) return false;
+        return SendInput(count, inputs.data(), sizeof(INPUT)) == count && replace;
     }
     const UINT count = static_cast<UINT>(inputs.size());
     return SendInput(count, inputs.data(), sizeof(INPUT)) == count;
@@ -1023,7 +1267,7 @@ void QueuePicker() {
 
 void ResetGesture(bool replay = false) {
     UINT trigger = g_firstTrigger;
-    bool restore = replay && trigger && CurrentTarget() == g_target;
+    bool restore = replay && trigger && g_settings.activation != Activation::Custom && CurrentTarget() == g_target;
     g_owner = 0;
     g_firstTrigger = 0;
     g_target = {};
@@ -1050,7 +1294,7 @@ void Commit() {
 
     auto character = g_candidates[g_selection];
     ResetGesture();
-    if (Insert(0, character) && g_settings.sortByUsage) {
+    if (Insert(0, character, g_settings.activation == Activation::Custom) && g_settings.sortByUsage) {
         auto& usage = g_usage[character];
         if (usage.count < INT_MAX) ++usage.count;
         usage.lastUsed = ++g_usageSequence;
@@ -1058,23 +1302,22 @@ void Commit() {
     }
 }
 
-bool Down(int key) {
-    return (GetAsyncKeyState(key) & 0x8000) != 0;
-}
-
-bool IsBlockingModifier(UINT key) {
-    return key == VK_LMENU || key == VK_RMENU || key == VK_LCONTROL || key == VK_RCONTROL ||
-           key == VK_LWIN || key == VK_RWIN;
-}
-
 bool StartGesture(UINT trigger) {
     Target target = CurrentTarget();
-    if (!target.window || target != g_target || Down(VK_CONTROL) || Down(VK_MENU) ||
-        Down(VK_LWIN) || Down(VK_RWIN) || !AllowActivation(target.window)) {
+    if (!g_settings.inputLanguages.empty()) {
+        wchar_t code[16];
+        if (!GetLayoutLanguageInfo(target.layout, LOCALE_SISO639LANGNAME, code, ARRAYSIZE(code)) ||
+            std::find(g_settings.inputLanguages.begin(), g_settings.inputLanguages.end(), code) == g_settings.inputLanguages.end()) {
+            return false;
+        }
+    }
+    const bool custom = g_settings.activation == Activation::Custom;
+    if (!target.window || target != g_target || (!custom && (ActiveModifiers() & (MOD_CONTROL | MOD_ALT | MOD_WIN))) ||
+        !AllowActivation(target.window)) {
         return false;
     }
 
-    bool upper = Down(VK_SHIFT) || (GetKeyState(VK_CAPITAL) & 1);
+    bool upper = custom ? g_ownerUppercase : (Down(VK_SHIFT) || (GetKeyState(VK_CAPITAL) & 1));
     g_candidates = (upper ? g_settings.upper : g_settings.lower)[g_owner];
     if (g_candidates.empty()) return false;
 
@@ -1117,7 +1360,12 @@ bool HandleKey(UINT key, bool up) {
         return swallowed;
     }
 
-    bool navigation = key == VK_SPACE || key == VK_LEFT || key == VK_RIGHT;
+    const auto activation = g_settings.activation;
+    const bool custom = activation == Activation::Custom;
+    const UINT modifier = ModifierForKey(key);
+    const bool customModifier = custom && (modifier & g_settings.customHotkey.modifiers);
+    const bool customTrigger = custom && key == g_settings.customHotkey.key && ActiveModifiers() == g_settings.customHotkey.modifiers;
+    const bool navigation = key == VK_SPACE || key == VK_LEFT || key == VK_RIGHT;
     if (!g_candidates.empty()) {
         if (CurrentTarget() != g_target) {
             ResetGesture();
@@ -1126,7 +1374,9 @@ bool HandleKey(UINT key, bool up) {
         } else if (key == VK_LSHIFT || key == VK_RSHIFT) {
             if (!repeat) g_navigationShift[key == VK_RSHIFT] = true;
             return false;
-        } else if (navigation && (g_firstTrigger || GetTickCount64() >= g_showAt)) {
+        } else if (customModifier) {
+            return false;
+        } else if ((navigation || customTrigger) && (g_firstTrigger || GetTickCount64() >= g_showAt)) {
             int count = static_cast<int>(g_candidates.size());
             bool reverse = key == VK_SPACE && (g_navigationShift[0] || g_navigationShift[1]);
             if (g_selection >= 0) {
@@ -1150,22 +1400,26 @@ bool HandleKey(UINT key, bool up) {
     }
 
     if (g_swallowed[key]) return true;
-    if (navigation && !repeat && g_owner && g_settings.activation != Activation::Hold &&
-        (g_settings.activation == Activation::Either ||
-         (key == VK_SPACE ? g_settings.activation == Activation::Space : g_settings.activation == Activation::Arrows))) {
-        if (StartGesture(key)) return g_swallowed[key] = true;
+    if (customTrigger && g_owner) {
+        if (!repeat && GetTickCount64() >= g_pressedAt + g_settings.delay && StartGesture(key)) {
+            return g_swallowed[key] = true;
+        }
+        return false;
     }
+    const bool builtInTrigger = navigation && (activation == Activation::Either ||
+                               (key == VK_SPACE ? activation == Activation::Space : activation == Activation::Arrows));
+    if (builtInTrigger && !repeat && g_owner && StartGesture(key)) return g_swallowed[key] = true;
 
-    if (IsBlockingModifier(key)) {
+    if (modifier && modifier != MOD_SHIFT) {
+        if (!customModifier) ResetGesture();
+    } else if (!navigation && modifier != MOD_SHIFT && (!repeat || key != g_owner)) {
         ResetGesture();
-    } else if (!navigation && key != VK_LSHIFT && key != VK_RSHIFT && (!repeat || key != g_owner)) {
-        ResetGesture();
-        if (!repeat && !g_settings.lower[key].empty() && !Down(VK_CONTROL) && !Down(VK_MENU) &&
-            !Down(VK_LWIN) && !Down(VK_RWIN)) {
+        if (!repeat && !g_settings.lower[key].empty() && !(ActiveModifiers() & (MOD_CONTROL | MOD_ALT | MOD_WIN))) {
             g_owner = key;
             g_pressedAt = GetTickCount64();
             g_target = CurrentTarget();
-            if (g_settings.activation == Activation::Hold) StartGesture(0);
+            if (custom) g_ownerUppercase = Down(VK_SHIFT) || (GetKeyState(VK_CAPITAL) & 1);
+            if (activation == Activation::Hold) StartGesture(0);
         }
     }
     return false;
@@ -1573,6 +1827,7 @@ DWORD WINAPI PickerThread(void*) {
     }
 
     LoadSettings();
+    UpdateInputLanguageOptions();
     LoadUsage();
 
     HWINEVENTHOOK foreground = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
@@ -1588,6 +1843,7 @@ DWORD WINAPI PickerThread(void*) {
                 } else if (message.message == kReloadSettings) {
                     ResetGesture(true);
                     LoadSettings();
+                    UpdateInputLanguageOptions();
                 } else {
                     DispatchMessageW(&message);
                 }
