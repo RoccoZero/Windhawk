@@ -4,14 +4,13 @@
 // @name:uk-UA      Системний монітор панелі завдань - Fork
 // @description     CPU, GPU, RAM and VRAM on the Windows 11 taskbar, with temperatures, history graphs, adaptive layouts and live dragging.
 // @description:uk-UA CPU, GPU, RAM і VRAM на панелі завдань Windows 11: температури, графіки історії, адаптивні макети та перетягування живого віджета.
-// @version         1.9.4
+// @version         1.9.5
 // @author          Yevhenii Starychenko
 // @github          https://github.com/starychenko
 // @homepage        https://github.com/starychenko/windhawk-taskbar-system-info
 // @license         GPL-3.0
 // @include         explorer.exe
-// @include         windhawk.exe
-// @architecture    x86
+// @include         windhawk-mod-elevated.exe
 // @architecture    x86-64
 // @compilerOptions -lole32 -loleaut32 -lruntimeobject -lpdh -ldxgi -lcomctl32 -lgdi32 -lgdiplus -liphlpapi -lwtsapi32 -lshell32 -ladvapi32 -luuid -DWIN32_LEAN_AND_MEAN
 // ==/WindhawkMod==
@@ -362,7 +361,7 @@ that is still missing.
 | **HWiNFO automatic** | Shared Memory, then Gadget Registry. |
 | **HWiNFO Shared Memory** | `Global\HWiNFO_SENS_SM2` only. The shared-memory interface targets HWiNFO 7.0 or newer. |
 | **HWiNFO Gadget Registry** | `HKCU\Software\HWiNFO64\VSB` only. HWiNFO and Explorer must use the same Windows user. |
-| **PawnIO (Ryzen CPU + Windows GPU)** | Reads the Vermeer Ryzen temperature through [PawnIO](https://pawnio.eu/) from the existing Windhawk service. Includes the signed AMDFamily17 module. GPU temperature uses D3DKMT. |
+| **PawnIO (Ryzen CPU + Windows GPU)** | Reads the Vermeer Ryzen temperature through [PawnIO](https://pawnio.eu/) from the elevated tool process in Windhawk 2.0 Beta 1 or later. Includes the signed AMDFamily17 module. GPU temperature uses D3DKMT. |
 | **Windows native** | GPU temperature from the selected display driver through D3DKMT; CPU fallback from Windows ACPI thermal zones through PDH. |
 | **Disabled** | Skips temperature collection and removes both temperature fields and their width. Usage, memory and enabled graphs keep working. |
 
@@ -741,7 +740,7 @@ Released under [GPL-3.0](https://github.com/starychenko/windhawk-taskbar-system-
 - temperatureSource: auto
   $name: Temperature source
   $name:uk-UA: Джерело температури
-  $description: "Automatic is recommended: it tries both HWiNFO interfaces, then Windows D3DKMT for a missing GPU reading and Windows thermal zones for a missing CPU reading. Disabled hides both temperature fields and frees their space. HWiNFO is optional but must be running and configured as explained on the Details page. PawnIO mode requires the PawnIO driver and the Windhawk service."
+  $description: "Automatic is recommended: it tries both HWiNFO interfaces, then Windows D3DKMT for a missing GPU reading and Windows thermal zones for a missing CPU reading. Disabled hides both temperature fields and frees their space. HWiNFO is optional but must be running and configured as explained on the Details page. PawnIO mode requires the PawnIO driver and an elevated tool process in Windhawk 2.0 Beta 1 or later."
   $description:uk-UA: "Рекомендовано Автоматично: режим перевіряє обидва інтерфейси HWiNFO, потім Windows D3DKMT для відсутньої температури GPU та термозони Windows для CPU. Вимкнено приховує обидва поля температури та звільняє їхнє місце. HWiNFO необовязковий, але має працювати й бути налаштований за інструкцією на сторінці Деталі."
   $options:
   - auto: Automatic
@@ -793,22 +792,22 @@ Released under [GPL-3.0](https://github.com/starychenko/windhawk-taskbar-system-
 // ==/WindhawkModSettings==
 
 #include <windows.h>
+#include <shellapi.h>
+
+#define WH_TOOL_MOD_HYBRID
+#include <windhawk_tool_mod.h>
 
 namespace {
 
-constexpr wchar_t kPawnIoSampleMappingName[] = L"Global\\TaskbarSystemInfo.PawnIO.v2";
+constexpr wchar_t kPawnIoSampleMappingName[] = L"Local\\TaskbarSystemInfo.PawnIO.v2." WH_MOD_ID;
 constexpr int kPawnIoSampleBias = 2048;
 constexpr int kPawnIoMinimumSample = -40 * 8;
 constexpr int kPawnIoMaximumSample = 150 * 8;
 
 }  // namespace
 
-#ifndef _WIN64
-
 #include <intrin.h>
 #include <sddl.h>
-#include <shellapi.h>
-#include <windhawk_api.h>
 #include <winioctl.h>
 
 #include <cstddef>
@@ -817,11 +816,11 @@ constexpr int kPawnIoMaximumSample = 150 * 8;
 #include <optional>
 #include <thread>
 
-namespace {
+namespace pawnio {
 
 constexpr wchar_t kPciMutexName[] = L"Global\\Access_PCI";
 constexpr ULONG64 kTemperatureRegister = 0x00059800;
-// PawnIO's buffered IOCTL protocol uses fixed-width fields in both architectures.
+// PawnIO's buffered IOCTL protocol uses fixed-width fields.
 constexpr DWORD kPawnIoDeviceType = 41394;
 constexpr DWORD kPawnIoLoadBinary = CTL_CODE(kPawnIoDeviceType, 0x821, METHOD_BUFFERED, FILE_ANY_ACCESS);
 constexpr DWORD kPawnIoExecute = CTL_CODE(kPawnIoDeviceType, 0x841, METHOD_BUFFERED, FILE_ANY_ACCESS);
@@ -1588,34 +1587,6 @@ std::mutex g_pawnIoPublisherMutex;
 [[clang::no_destroy]] std::optional<std::thread> g_pawnIoPublisher;
 HANDLE g_pawnIoStopEvent = nullptr;
 
-bool IsWindhawkServiceProcess() {
-    wchar_t processPath[MAX_PATH]{};
-    const DWORD length = GetModuleFileNameW(nullptr, processPath, ARRAYSIZE(processPath));
-    if (!length || length >= ARRAYSIZE(processPath)) return false;
-    const auto fileName = wcsrchr(processPath, L'\\');
-    if (!fileName || _wcsicmp(fileName + 1, L"windhawk.exe") != 0) return false;
-
-    DWORD session = 0;
-    if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || session != 0) {
-        return false;
-    }
-    int argc = 0;
-    auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (!argv) return false;
-    bool service = argc == 2 && _wcsicmp(argv[1], L"-service") == 0;
-    LocalFree(argv);
-    if (!service) return false;
-
-    HANDLE token = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
-    alignas(TOKEN_USER) BYTE buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
-    DWORD size = 0;
-    bool system = GetTokenInformation(token, TokenUser, buffer, sizeof(buffer), &size) &&
-                  IsWellKnownSid(reinterpret_cast<TOKEN_USER*>(buffer)->User.Sid, WinLocalSystemSid);
-    CloseHandle(token);
-    return system;
-}
-
 void PawnIoPublisherProc(HANDLE stopEvent) {
     PSECURITY_DESCRIPTOR acl = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -1659,7 +1630,7 @@ void PawnIoPublisherProc(HANDLE stopEvent) {
             }
             openFailureLogged = false;
             readFailures = 0;
-            Wh_Log(L"PawnIO CPU temperature publisher started in the Windhawk service");
+            Wh_Log(L"PawnIO CPU temperature publisher started");
         }
 
         int eighths = 0;
@@ -1718,25 +1689,19 @@ void StopPawnIoPublisher() {
     StopPawnIoPublisherLocked();
 }
 
-}  // namespace
+}  // namespace pawnio
 
-BOOL Wh_ModInit() {
-    return IsWindhawkServiceProcess();
+void WhTool_ModAfterInit() {
+    pawnio::UpdatePawnIoPublisher();
 }
 
-void Wh_ModAfterInit() {
-    UpdatePawnIoPublisher();
+void WhTool_ModSettingsChanged() {
+    pawnio::UpdatePawnIoPublisher();
 }
 
-void Wh_ModSettingsChanged() {
-    UpdatePawnIoPublisher();
+void WhTool_ModBeforeUninit() {
+    pawnio::StopPawnIoPublisher();
 }
-
-void Wh_ModBeforeUninit() {
-    StopPawnIoPublisher();
-}
-
-#else
 
 #include <windhawk_utils.h>
 
@@ -11647,5 +11612,3 @@ void Wh_ModUninit() {
         g_windowThreadCallbackRegistry.reset();
     }
 }
-
-#endif
