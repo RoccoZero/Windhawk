@@ -6,7 +6,7 @@ with the corresponding `.wh.cpp` file, then compile and enable the mod.
 
 | Mod | Source |
 | --- | --- |
-| Quick Accent | [quick-accent.wh.cpp](mods/quick-accent.wh.cpp) |
+| Quick Accent | [quick-accent.wh.cpp](src/quick-accent.wh.cpp) |
 
 ## Publishing and updates
 
