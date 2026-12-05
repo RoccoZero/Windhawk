@@ -2,7 +2,7 @@
 // @id                  quick-accent
 // @name                Quick Accent
 // @description         Type accents and special characters by holding a key and selecting an alternative.
-// @version             1.1
+// @version             1.2
 // @author              RoccoZero
 // @github              https://github.com/RoccoZero
 // @include             windhawk.exe
@@ -18,15 +18,18 @@ arrow keys to select a character, then release the letter to insert it.
 For example, hold **G**, press Space and release **G** to type **ğ**.
 In hold-only mode, press Space or an arrow after the picker appears to make a selection.
 
-The default set is Turkish. Enter multiple character-set names separated by
-commas, or enter `All` to enable all built-in sets. The mod runs in a dedicated
-Windhawk process. Its picker keeps focus in the active application.
+Turkish is enabled by default. To enable more sets, open Settings, click
+**Add new item** under **Character sets**, and choose a set in the new row.
+Choose **All character sets** to enable every set. The default entry uses
+your previous selection when upgrading from a version with a text field or
+checkboxes. To use Turkish only, select **Turkish** explicitly.
+
+The picker keeps focus in the active application.
 
 The built-in character mappings come from
 [Microsoft PowerToys Quick Accent](https://github.com/microsoft/PowerToys/tree/7060cd09a87bc9b9ace904987ab21771bb7d9d27/src/modules/poweraccent),
 which builds on Damien Leroy's PowerAccent. The picker is native Win32.
 
-**Character sets:** Belarusian, Belarusian Cyrillic, Bulgarian, Catalan, Crimean Tatar, Croatian, Currency, Czech, Danish, Dutch, Esperanto, Estonian, Finnish, French, German, Greek, Greek Polytonic, Hebrew, Hungarian, IPA, Icelandic, Irish, Italian, Kurdish, Lithuanian, Macedonian, Maltese, Māori, Norwegian, Pinyin, Pitjantjatjara, Polish, Portuguese, Proto Indo European, Romanian, Romanization, Scottish Gaelic, Serbian Cyrillic, Serbian Latin, Slovak, Slovenian, Spanish, Special, Swedish, Turkish, Vietnamese, Welsh.
 */
 // ==/WindhawkModReadme==
 
@@ -39,9 +42,60 @@ which builds on Damien Leroy's PowerAccent. The picker is native Win32.
     - arrows: Left or Right arrow
     - either: Space or arrow keys
     - hold: Hold the base key
-- CharacterSets: Turkish
+- SelectedCharacterSets: [default]
   $name: Character sets
-  $description: Comma-separated names, or All. Available sets are listed in Details.
+  $description: Add a row and choose a set from the list. Use the arrow beside a row to remove it.
+  $options:
+    - "": Choose a language or special character set
+    - "default": Turkish by default / previously saved sets
+    - "all": All character sets
+    - "BE": Belarusian
+    - "BE_CYRL": Belarusian Cyrillic
+    - "BG": Bulgarian
+    - "CA": Catalan
+    - "CRH": Crimean Tatar
+    - "HR": Croatian
+    - "CUR": Currency
+    - "CZ": Czech
+    - "DK": Danish
+    - "NL": Dutch
+    - "EPO": Esperanto
+    - "EST": Estonian
+    - "FI": Finnish
+    - "FR": French
+    - "DE": German
+    - "EL": Greek
+    - "GRC": Greek (polytonic)
+    - "HE": Hebrew
+    - "HU": Hungarian
+    - "IS": Icelandic
+    - "IPA": International Phonetic Alphabet (IPA)
+    - "GA": Irish
+    - "IT": Italian
+    - "KU": Kurdish
+    - "LT": Lithuanian
+    - "MK": Macedonian
+    - "MT": Maltese
+    - "MI": Māori
+    - "NO": Norwegian
+    - "PI": Pinyin
+    - "PJT": Pitjantjatjara / Yankunytjatjara
+    - "PL": Polish
+    - "PT": Portuguese
+    - "PIE": Proto-Indo-European
+    - "RO": Romanian
+    - "ROM": Romanization
+    - "GD": Scottish Gaelic
+    - "SR_CYRL": Serbian Cyrillic
+    - "SR": Serbian Latin
+    - "SK": Slovak
+    - "SL": Slovenian
+    - "SP": Spanish
+    - "SPECIAL": Special characters
+    - "SV": Swedish
+    - "TK": Turkish
+    - "VI": Vietnamese
+    - "CY": Welsh
 - InputDelay: 100
   $name: Input delay (ms)
   $description: Minimum base-key hold for activation with Space or an arrow.
@@ -775,6 +829,40 @@ std::wstring ToUpper(std::wstring value) {
     return value;
 }
 
+std::vector<std::wstring> ReadSelectedCharacterSets() {
+    std::vector<std::wstring> selected;
+    // The Windhawk editor stores an empty string if the prompt is selected.
+    // Keep looking for sets in later rows because empty and missing values read the same.
+    constexpr int maxRows = 256;
+    for (int index = 0; index < maxRows; ++index) {
+        PCWSTR setting = Wh_GetStringSetting(L"SelectedCharacterSets[%d]", index);
+        if (*setting) selected.emplace_back(setting);
+        Wh_FreeStringSetting(setting);
+    }
+    return selected;
+}
+
+std::vector<std::wstring> ReadPreviousCharacterSets() {
+    if (Wh_GetIntSetting(L"AllCharacterSets")) return {L"All"};
+
+    constexpr std::wstring_view specialSets[] = {L"CUR", L"GRC", L"IPA", L"PIE", L"ROM", L"SPECIAL"};
+    std::vector<std::wstring> checked;
+    for (const auto& set : kCharacterSets) {
+        const bool special = std::find(std::begin(specialSets), std::end(specialSets), set.code) != std::end(specialSets);
+        if (Wh_GetIntSetting(special ? L"SpecialCharacterSets.%ls" : L"LanguageCharacterSets.%ls", set.code.data())) {
+            checked.emplace_back(set.code);
+        }
+    }
+
+    const bool preserveText = Wh_GetIntSetting(L"PreservePreviousCharacterSets");
+    if (preserveText && checked.empty()) return checked;
+    if (!checked.empty() && (!preserveText || checked.size() != 1 || checked.front() != L"TK")) return checked;
+
+    auto text = Split(ReadStringSetting(L"CharacterSets"));
+    if (!text.empty()) return text;
+    return {L"TK"};
+}
+
 void LoadSettings() {
     auto settings = std::make_unique<Settings>();
     auto activation = ReadStringSetting(L"Activation");
@@ -798,14 +886,18 @@ void LoadSettings() {
     settings->startFromLeft = Wh_GetIntSetting(L"StartFromLeft");
     settings->excludedApps = Split(ReadStringSetting(L"ExcludedApps"));
 
-    auto selected = Split(ReadStringSetting(L"CharacterSets"));
-    bool all = std::any_of(selected.begin(), selected.end(), [](const auto& name) { return Equal(name, L"All"); });
+    const auto selected = ReadSelectedCharacterSets();
+    const bool selectAll = std::find(selected.begin(), selected.end(), L"all") != selected.end();
+    const bool usePrevious = !selectAll && std::find(selected.begin(), selected.end(), L"default") != selected.end();
+    const auto previous = usePrevious ? ReadPreviousCharacterSets() : std::vector<std::wstring>{};
+    const bool previousAll = std::any_of(previous.begin(), previous.end(), [](const auto& name) { return Equal(name, L"All"); });
+
     for (const auto& set : kCharacterSets) {
-        if (!all && !std::any_of(selected.begin(), selected.end(), [&](const auto& name) {
-                return Equal(name, set.name) || Equal(name, set.code);
-            })) {
-            continue;
-        }
+        const bool enabled = std::find(selected.begin(), selected.end(), set.code) != selected.end();
+        const bool previouslyEnabled = std::any_of(previous.begin(), previous.end(), [&](const auto& name) {
+            return Equal(name, set.name) || Equal(name, set.code);
+        });
+        if (!selectAll && !previousAll && !enabled && !previouslyEnabled) continue;
         for (const auto& mapping : set.mappings) {
             auto& lower = settings->lower[mapping.key];
             auto& upper = settings->upper[mapping.key];
@@ -1261,7 +1353,9 @@ void RenderPicker() {
         for (int index = 0; index < pageCount; ++index) {
             std::wstring glyph = g_paintedCandidates[g_viewOffset + index];
             WORD type = 0;
-            if (glyph.size() == 1 && GetStringTypeW(CT_CTYPE3, glyph.data(), 1, &type) && (type & C3_NONSPACING)) {
+            // Windows can mark precomposed letters such as î as both alphabetic and nonspacing.
+            if (glyph.size() == 1 && GetStringTypeW(CT_CTYPE3, glyph.data(), 1, &type) &&
+                (type & (C3_NONSPACING | C3_ALPHA)) == C3_NONSPACING) {
                 glyph.insert(glyph.begin(), L'◌');
             }
             graphics.DrawString(glyph.data(), static_cast<int>(glyph.size()), &glyphFont,
