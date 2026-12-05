@@ -7,6 +7,7 @@ with the corresponding `.wh.cpp` file, then compile and enable the mod.
 | Mod | Source |
 | --- | --- |
 | Quick Accent | [quick-accent.wh.cpp](src/quick-accent.wh.cpp) |
+| Remember Apps in Tray | [remember-apps-in-tray.wh.cpp](src/remember-apps-in-tray.wh.cpp) |
 
 ## Quick Accent demo
 
