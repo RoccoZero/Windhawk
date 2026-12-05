@@ -8,6 +8,17 @@ with the corresponding `.wh.cpp` file, then compile and enable the mod.
 | --- | --- |
 | Quick Accent | [quick-accent.wh.cpp](src/quick-accent.wh.cpp) |
 
+## Quick Accent demo
+
+Hold the base letter, press **Space** to open the picker, and press **Space**
+again to change the selection. Release the letter to insert the chosen character.
+
+| Choose a character | Insert the character |
+| --- | --- |
+| ![Quick Accent picker with î selected](docs/quick-accent/choose-character.png) | ![The document with î inserted](docs/quick-accent/insert-character.png) |
+
+[Watch the 11-second Quick Accent demo (MP4)](docs/quick-accent/quick-accent-demo.mp4)
+
 ## Publishing and updates
 
 This repository hosts the source. To submit a mod to the official catalog, open a

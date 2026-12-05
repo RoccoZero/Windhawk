@@ -20,6 +20,14 @@ In hold-only mode, press Space or an arrow after the picker appears to make a se
 For **Custom hotkey**, hold the base key for the input delay, then press your
 chosen key or combination. Press it again or use the arrows to change the selection.
 
+## Demo
+
+![Quick Accent demo showing how to choose and insert î](https://raw.githubusercontent.com/RoccoZero/Windhawk/main/docs/quick-accent/quick-accent-demo.gif)
+
+[Watch the MP4](https://raw.githubusercontent.com/RoccoZero/Windhawk/main/docs/quick-accent/quick-accent-demo.mp4) · [Selection screenshot](https://raw.githubusercontent.com/RoccoZero/Windhawk/main/docs/quick-accent/choose-character.png) · [Insertion screenshot](https://raw.githubusercontent.com/RoccoZero/Windhawk/main/docs/quick-accent/insert-character.png)
+
+## Settings
+
 Turkish is enabled by default. To enable more sets, open Settings, click
 **Add new item** under **Character sets**, and choose a set in the new row.
 Under **Input languages**, choose which Windows input languages can open the
