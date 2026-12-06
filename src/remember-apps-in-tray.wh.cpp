@@ -2,7 +2,7 @@
 // @id                  remember-apps-in-tray
 // @name                Remember Apps in Tray
 // @description         Right-click Close to remember which apps should go to the tray when minimized.
-// @version             1.3.2
+// @version             1.4
 // @author              RoccoZero
 // @github              https://github.com/RoccoZero
 // @include             windhawk-mod-elevated.exe
@@ -15,14 +15,19 @@
 # Remember Apps in Tray
 
 - **Right-click × (Close)** to save a rule and send the window to the tray.
-  On Windhawk 2.0 the rule is added to **Settings → Application rules**. It
-  applies on future minimizes. For Edge and Chrome, the shortcut also saves
-  the current title so browser apps with different titles stay separate.
+  It applies on future minimizes. Windhawk 2.0 adds the rule to **Settings →
+  Application rules**. Windhawk 1.7.3 saves it in the mod's local storage.
+  For Edge and Chrome, the shortcut also saves the current title so browser
+  apps with different titles stay separate.
 - **Right-click — (Minimize)** to send just this window to the tray. You can
   disable this shortcut in Settings if you already use another mod for it.
-- **Left-click a window's tray icon** to restore it. **Right-click** for Restore,
-  Close window, or Forget this rule. Close window asks the application to close
-  normally, so it can still prompt you to save.
+- **Left-click a window's tray icon** to hide or restore it. By default,
+  **Keep tray icons visible** shows an icon for each open window that matches
+  a rule, even while the window is visible. Turn this setting off to show
+  icons only for windows sent to the tray.
+- **Right-click a window's tray icon** for Hide or Restore, Close window, or
+  Forget this rule. Close window asks the application to close normally, so
+  it can still prompt you to save.
 - Edit or remove rules in **Windhawk Settings → Application rules**. If a rule
   was saved locally because Windhawk could not write to Settings, use **Forget
   this rule** in the hidden window's tray menu.
@@ -34,20 +39,20 @@ default. Keyboard shortcuts such as Alt+F4 still close the window normally.
 ### Application rules
 
 In **Settings → Application rules**, add one entry per application or title.
-For example, enter **msedge.exe regex:^Chatwoot$** to match the Edge window
-whose title is exactly Chatwoot. Other Edge windows keep their usual behavior.
 
-- **msedge.exe** matches every eligible Edge window.
-- **msedge.exe Chatwoot** matches Edge titles containing Chatwoot, ignoring case.
-- **msedge.exe regex:^Chatwoot$** uses a case-sensitive ECMAScript expression.
+- **notepad++.exe** matches all eligible Notepad++ windows.
+- **thunderbird.exe Write** matches Thunderbird titles containing Write, ignoring case.
+- **notepad++.exe regex:^Daily Notes** matches Notepad++ titles beginning with Daily Notes.
+  Regular expressions use case-sensitive ECMAScript syntax.
 
 Use the actual Windows window title. The rules apply when you minimize a
 matching window or left-click its Close button. To keep the regular Close
 behavior, turn off **Send to tray on Close**. Caption shortcuts work on
 Windows 10 and 11.
 
-Windhawk 2.0 uses its elevated tool host when available so the shortcuts also
-work on elevated applications. A regular Windhawk installation can start the
+The mod supports Windhawk 1.7.3 and 2.0. Windhawk 2.0 uses its elevated tool
+host when available, so the shortcuts also work on elevated applications.
+A regular Windhawk installation can start the
 elevated host for a user who can elevate. With portable Windhawk, run Windhawk
 as administrator to use that host.
 
@@ -69,12 +74,16 @@ windows that were hidden before it exited.
 - closeToTray: true
   $name: Send to tray on Close
   $description: Left-clicking the title-bar Close button hides windows that match an application rule.
+- keepIconsVisible: true
+  $name: Keep tray icons visible
+  $description: Show an icon for each open window that matches a rule. Click its icon to hide or restore the window.
 - applicationRules: [""]
   $name: Application rules
   $description: >-
     One rule per row. Enter an executable, an executable followed by part of the
     window title, or an executable followed by regex: and an ECMAScript title
-    expression. Example: msedge.exe regex:^Chatwoot$
+    expression. Examples: notepad++.exe, thunderbird.exe Write,
+    notepad++.exe regex:^Daily Notes.
     Right-clicking Close adds a rule for that window on Windhawk 2.0.
 */
 // ==/WindhawkModSettings==
@@ -87,6 +96,7 @@ windows that were hidden before it exited.
 #include <algorithm>
 #include <array>
 #include <iomanip>
+#include <iterator>
 #include <optional>
 #include <regex>
 #include <sstream>
@@ -99,6 +109,7 @@ namespace {
 
 constexpr wchar_t kControllerClass[] = L"WindhawkRememberAppsInTray";
 constexpr wchar_t kHiddenProperty[] = L"Windhawk.RememberAppsInTray.Hidden";
+constexpr wchar_t kIconProperty[] = L"Windhawk.RememberAppsInTray.Icon";
 constexpr wchar_t kRulesValue[] = L"Rules";
 constexpr size_t kMaxRuleChars = 16000;
 constexpr size_t kMaxRules = 64;
@@ -151,7 +162,9 @@ struct TrayWindow {
     std::wstring title;
     bool observedHidden = false;
     bool restoreRequested = false;
-    bool iconAdded = true;
+    bool iconAdded = false;
+    bool iconVisible = false;
+    bool keepIconVisible = false;
 };
 
 struct PendingMinimize {
@@ -168,6 +181,8 @@ HWINEVENTHOOK g_minimizeHook;
 UINT g_taskbarCreated;
 bool g_rightClickMinimize;
 bool g_closeToTray;
+bool g_keepIconsVisible;
+ULONGLONG g_nextIconScan;
 bool g_inMenu;
 bool g_stopping;
 UINT g_nextIconId = 1;
@@ -409,6 +424,7 @@ bool SaveRules(std::vector<Rule> rules) {
     }
 
     g_rules = std::move(rules);
+    g_nextIconScan = 0;
     return true;
 }
 
@@ -557,6 +573,43 @@ void DeleteIcon(UINT id) {
     Shell_NotifyIconW(NIM_DELETE, &data);
 }
 
+bool SetIconVisible(TrayWindow& window, bool visible) {
+    if (window.iconAdded && window.iconVisible == visible) {
+        return true;
+    }
+
+    if (window.iconAdded) {
+        NOTIFYICONDATAW data{.cbSize = sizeof(data), .hWnd = g_controller, .uID = window.id,
+                            .uFlags = NIF_STATE, .dwState = visible ? DWORD{0} : DWORD{NIS_HIDDEN},
+                            .dwStateMask = NIS_HIDDEN};
+        if (visible) {
+            data.uFlags |= NIF_TIP | NIF_SHOWTIP;
+            wcsncpy_s(data.szTip, window.title.c_str(), _TRUNCATE);
+        }
+
+        if (Shell_NotifyIconW(NIM_MODIFY, &data)) {
+            window.iconVisible = visible;
+            return true;
+        }
+
+        DeleteIcon(window.id);
+        window.iconAdded = false;
+        window.iconVisible = false;
+    }
+
+    if (!visible) {
+        return true;
+    }
+
+    window.iconAdded = AddIcon(window.id, window.title.c_str(), window.hwnd);
+    window.iconVisible = window.iconAdded;
+    return window.iconAdded;
+}
+
+bool HasIconReservation(const TrayWindow& window) {
+    return GetPropW(window.hwnd, kIconProperty) == reinterpret_cast<HANDLE>(static_cast<UINT_PTR>(window.id));
+}
+
 bool IsTracked(HWND hwnd) {
     return GetPropW(hwnd, kHiddenProperty) != nullptr;
 }
@@ -565,13 +618,34 @@ bool RestoreWindow(HWND hwnd) {
     return IsTracked(hwnd) && ShowWindowAsync(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
 }
 
-bool HideWindow(HWND hwnd) {
-    if (!IsAppWindow(hwnd) || IsTracked(hwnd)) {
-        return false;
+void RefreshIconTitle(TrayWindow& window) {
+    wchar_t title[256]{};
+    if (!GetWindowTextW(window.hwnd, title, ARRAYSIZE(title))) {
+        wcscpy_s(title, L"Application window");
+    }
+
+    if (window.title == title) {
+        return;
+    }
+
+    window.title = title;
+    if (window.iconVisible) {
+        NOTIFYICONDATAW data{.cbSize = sizeof(data), .hWnd = g_controller, .uID = window.id, .uFlags = NIF_TIP | NIF_SHOWTIP};
+        wcsncpy_s(data.szTip, title, _TRUNCATE);
+        Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+}
+
+TrayWindow* ReserveIcon(HWND hwnd) {
+    auto window = std::ranges::find_if(g_windows, [hwnd](const TrayWindow& item) {
+        return item.hwnd == hwnd && HasIconReservation(item);
+    });
+    if (window != g_windows.end()) {
+        return &*window;
     }
 
     if (g_windows.size() >= 0xFFFF) {
-        return false;
+        return nullptr;
     }
 
     UINT id;
@@ -582,22 +656,43 @@ bool HideWindow(HWND hwnd) {
         }
     } while (std::ranges::find(g_windows, id, &TrayWindow::id) != g_windows.end());
 
-    wchar_t title[256] = L"Hidden window";
-    if (!GetWindowTextW(hwnd, title, ARRAYSIZE(title))) {
-        wcscpy_s(title, L"Hidden window");
+    if (!SetPropW(hwnd, kIconProperty, reinterpret_cast<HANDLE>(static_cast<UINT_PTR>(id)))) {
+        return nullptr;
     }
 
-    if (!AddIcon(id, title, hwnd)) {
+    g_windows.push_back({hwnd, id});
+    RefreshIconTitle(g_windows.back());
+    return &g_windows.back();
+}
+
+bool IsHiddenOrHiding(const TrayWindow& window) {
+    return IsTracked(window.hwnd) &&
+           (!IsWindowVisible(window.hwnd) || IsIconic(window.hwnd) || (!window.observedHidden && !window.restoreRequested));
+}
+
+bool HideWindow(HWND hwnd) {
+    if (!IsAppWindow(hwnd)) {
+        return false;
+    }
+
+    TrayWindow* window = ReserveIcon(hwnd);
+    if (!window || (IsTracked(hwnd) && !window->observedHidden && !window->restoreRequested)) {
+        return false;
+    }
+
+    RefreshIconTitle(*window);
+    if (!SetIconVisible(*window, true)) {
         return false;
     }
 
     if (!SetPropW(hwnd, kHiddenProperty, reinterpret_cast<HANDLE>(1)) || !ShowWindowAsync(hwnd, SW_HIDE)) {
         RemovePropW(hwnd, kHiddenProperty);
-        DeleteIcon(id);
+        SetIconVisible(*window, window->keepIconVisible);
         return false;
     }
 
-    g_windows.push_back({hwnd, id, title});
+    window->observedHidden = false;
+    window->restoreRequested = false;
     return true;
 }
 
@@ -651,24 +746,67 @@ void HandleGesture(HWND hwnd, Action action) {
     }
 }
 
-bool InCaptionButtons(HWND hwnd, POINT point) {
+bool IsNearCaptionButtons(HWND hwnd, POINT point) {
     RECT window{};
-    RECT buttons{};
-    if (!GetWindowRect(hwnd, &window) ||
-        FAILED(DwmGetWindowAttribute(hwnd, DWMWA_CAPTION_BUTTON_BOUNDS, &buttons, sizeof(buttons)))) {
+    if (!GetWindowRect(hwnd, &window) || !PtInRect(&window, point)) {
         return false;
     }
 
     point.x -= window.left;
     point.y -= window.top;
-    return PtInRect(&buttons, point);
+    RECT buttons{};
+    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CAPTION_BUTTON_BOUNDS, &buttons, sizeof(buttons))) &&
+        PtInRect(&buttons, point)) {
+        return true;
+    }
+
+    // The DWM button bounds can lag behind the window after a maximize/restore
+    // transition. Let the window hit-test points in the native caption area.
+    UINT dpi = GetDpiForWindow(hwnd);
+    int frame = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    int height = GetSystemMetricsForDpi(SM_CYCAPTION, dpi) + frame;
+    bool mirrored = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+    LONG distanceFromEdge = mirrored ? point.x : window.right - window.left - 1 - point.x;
+    return point.y < height && distanceFromEdge < MulDiv(180, dpi, 96);
 }
 
 LRESULT CaptionHit(HWND hwnd, POINT point) {
+    LPARAM coordinates = MAKELPARAM(point.x, point.y);
     DWORD_PTR hit = HTNOWHERE;
-    SendMessageTimeoutW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y),
-                        SMTO_ABORTIFHUNG | SMTO_BLOCK, 25, &hit);
-    return hit;
+    if (SendMessageTimeoutW(hwnd, WM_NCHITTEST, 0, coordinates,
+                            SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 80, &hit)) {
+        return hit;
+    }
+
+    TITLEBARINFOEX titlebar{.cbSize = sizeof(titlebar)};
+    if (SendMessageTimeoutW(hwnd, WM_GETTITLEBARINFOEX, 0, reinterpret_cast<LPARAM>(&titlebar),
+                            SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 80, nullptr) &&
+        !IsRectEmpty(&titlebar.rgrect[5])) {
+        constexpr DWORD unavailable = STATE_SYSTEM_UNAVAILABLE | STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN;
+        return !(titlebar.rgstate[5] & unavailable) && PtInRect(&titlebar.rgrect[5], point) ? HTCLOSE : HTNOWHERE;
+    }
+
+    RECT window{};
+    RECT buttons{};
+    if (!GetWindowRect(hwnd, &window) ||
+        FAILED(DwmGetWindowAttribute(hwnd, DWMWA_CAPTION_BUTTON_BOUNDS, &buttons, sizeof(buttons)))) {
+        return HTNOWHERE;
+    }
+
+    point.x -= window.left;
+    point.y -= window.top;
+    if (!PtInRect(&buttons, point)) {
+        return HTNOWHERE;
+    }
+
+    // Stay inside the Close end of the native DWM button row when the
+    // application's UI thread cannot answer either hit-test message.
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    int buttonCount = (style & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) ? 3 : (exStyle & WS_EX_CONTEXTHELP) ? 2 : 1;
+    LONG closeWidth = (buttons.right - buttons.left) / buttonCount;
+    LONG offset = (exStyle & WS_EX_LAYOUTRTL) ? point.x - buttons.left : buttons.right - 1 - point.x;
+    return offset < closeWidth ? HTCLOSE : HTNOWHERE;
 }
 
 LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
@@ -686,7 +824,7 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
         if (pressed.hwnd) {
             if (!g_inMenu && GetAncestor(WindowFromPoint(point), GA_ROOT) == pressed.hwnd &&
                 GetWindowThreadProcessId(pressed.hwnd, nullptr) == pressed.thread &&
-                InCaptionButtons(pressed.hwnd, point) && CaptionHit(pressed.hwnd, point) == pressed.hit) {
+                IsNearCaptionButtons(pressed.hwnd, point) && CaptionHit(pressed.hwnd, point) == pressed.hit) {
                 PostMessageW(g_controller, kGestureMessage, static_cast<WPARAM>(pressed.action),
                              reinterpret_cast<LPARAM>(pressed.hwnd));
             }
@@ -695,7 +833,7 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
         }
     } else if (!g_inMenu && (right || (g_closeToTray && HasRules()))) {
         HWND hwnd = GetAncestor(WindowFromPoint(point), GA_ROOT);
-        if (hwnd && InCaptionButtons(hwnd, point) && IsAppWindow(hwnd)) {
+        if (hwnd && IsNearCaptionButtons(hwnd, point) && IsAppWindow(hwnd)) {
             LRESULT hit = CaptionHit(hwnd, point);
             if ((right && (hit == HTCLOSE || (hit == HTMINBUTTON && g_rightClickMinimize))) ||
                 (!right && hit == HTCLOSE && IsRemembered(hwnd))) {
@@ -717,9 +855,35 @@ void CALLBACK OnMinimize(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG chil
     }
 }
 
+BOOL CALLBACK MarkMatchingWindow(HWND hwnd, LPARAM) {
+    if ((IsTracked(hwnd) || IsAppWindow(hwnd)) && IsRemembered(hwnd)) {
+        if (TrayWindow* window = ReserveIcon(hwnd)) {
+            window->keepIconVisible = true;
+            RefreshIconTitle(*window);
+        }
+    }
+
+    return TRUE;
+}
+
+void RefreshPersistentIcons() {
+    for (auto& window : g_windows) {
+        window.keepIconVisible = false;
+    }
+
+    if (g_keepIconsVisible && HasRules()) {
+        EnumWindows(MarkMatchingWindow, 0);
+    }
+}
+
 void MaintainWindows() {
     PublishRules();
     ULONGLONG now = GetTickCount64();
+    if (now >= g_nextIconScan) {
+        RefreshPersistentIcons();
+        g_nextIconScan = now + 1000;
+    }
+
     std::erase_if(g_pendingMinimizes, [now](const PendingMinimize& pending) {
         if (pending.deadline < now || GetWindowThreadProcessId(pending.hwnd, nullptr) != pending.thread) {
             return true;
@@ -737,26 +901,30 @@ void MaintainWindows() {
     });
 
     std::erase_if(g_windows, [](TrayWindow& window) {
-        bool tracked = IsTracked(window.hwnd);
-        if (tracked) {
-            bool visible = IsWindowVisible(window.hwnd);
-            window.observedHidden |= !visible;
-            if ((!visible || IsIconic(window.hwnd)) || (!window.observedHidden && !window.restoreRequested)) {
-                if (!window.iconAdded) {
-                    window.iconAdded = AddIcon(window.id, window.title.c_str(), window.hwnd);
-                }
+        if (!HasIconReservation(window)) {
+            if (window.iconAdded) {
+                DeleteIcon(window.id);
+            }
 
+            return true;
+        }
+
+        if (IsTracked(window.hwnd)) {
+            window.observedHidden |= !IsWindowVisible(window.hwnd);
+            if (IsHiddenOrHiding(window)) {
+                SetIconVisible(window, true);
                 return false;
             }
 
             RemovePropW(window.hwnd, kHiddenProperty);
         }
 
-        DeleteIcon(window.id);
-        return true;
+        // Keep the same notification-area entry between hide/restore cycles.
+        SetIconVisible(window, window.keepIconVisible);
+        return false;
     });
-
 }
+
 
 UINT ShowMenu(HMENU menu, POINT point) {
     if (point.x == -1 && point.y == -1) {
@@ -790,19 +958,19 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
     }
 
     auto item = std::ranges::find(g_windows, id, &TrayWindow::id);
-    if (item == g_windows.end() || !IsTracked(item->hwnd)) {
+    if (item == g_windows.end() || !item->iconVisible || !HasIconReservation(*item)) {
         return;
     }
 
     HWND hwnd = item->hwnd;
-    UINT command = 1;
+    UINT command = IsHiddenOrHiding(*item) ? 1 : 4;
     if (!select) {
         HMENU menu = CreatePopupMenu();
         if (!menu) {
             return;
         }
 
-        AppendMenuW(menu, MF_STRING, 1, L"Restore window");
+        AppendMenuW(menu, MF_STRING, command, command == 1 ? L"Restore window" : L"Hide window");
         AppendMenuW(menu, MF_STRING, 2, L"Close window");
         if (FindSavedRule(GetWindowIdentity(hwnd)) != g_rules.end()) {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -813,21 +981,22 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
     }
 
     item = std::ranges::find(g_windows, id, &TrayWindow::id);
-    if (item == g_windows.end() || item->hwnd != hwnd || !IsTracked(hwnd)) {
+    if (item == g_windows.end() || item->hwnd != hwnd || !item->iconVisible || !HasIconReservation(*item)) {
         return;
     }
 
     switch (command) {
         case 1:
-            item->restoreRequested = RestoreWindow(hwnd);
-            if (item->restoreRequested) {
-                SetForegroundWindow(hwnd);
+            if (IsHiddenOrHiding(*item)) {
+                item->restoreRequested = RestoreWindow(hwnd);
+                if (item->restoreRequested) {
+                    SetForegroundWindow(hwnd);
+                }
             }
             break;
         case 2:
             // Restore first so a save prompt is usable if the app cancels closing.
-            item->restoreRequested = RestoreWindow(hwnd);
-            if (item->restoreRequested) {
+            if (!IsTracked(hwnd) || (item->restoreRequested = RestoreWindow(hwnd))) {
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
             break;
@@ -839,6 +1008,11 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
 
             break;
         }
+        case 4:
+            if (g_keepIconsVisible && !IsHiddenOrHiding(*item) && IsRemembered(hwnd)) {
+                HideWindow(hwnd);
+            }
+            break;
     }
 }
 
@@ -846,6 +1020,7 @@ LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM l
     if (g_taskbarCreated && message == g_taskbarCreated) {
         for (auto& window : g_windows) {
             window.iconAdded = false;
+            window.iconVisible = false;
         }
 
         MaintainWindows();
@@ -864,7 +1039,9 @@ LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM l
         case kSettingsMessage:
             g_rightClickMinimize = Wh_GetIntSetting(L"rightClickMinimize");
             g_closeToTray = Wh_GetIntSetting(L"closeToTray");
+            g_keepIconsVisible = Wh_GetIntSetting(L"keepIconsVisible");
             LoadApplicationRules();
+            g_nextIconScan = 0;
             return 0;
         case kStopMessage:
             g_stopping = true;
@@ -948,11 +1125,17 @@ DWORD WINAPI ControllerThread(void*) {
 
     if (g_controller) {
         for (const auto& window : g_windows) {
-            if (RestoreWindow(window.hwnd)) {
-                RemovePropW(window.hwnd, kHiddenProperty);
+            if (HasIconReservation(window)) {
+                if (RestoreWindow(window.hwnd)) {
+                    RemovePropW(window.hwnd, kHiddenProperty);
+                }
+
+                RemovePropW(window.hwnd, kIconProperty);
             }
 
-            DeleteIcon(window.id);
+            if (window.iconAdded) {
+                DeleteIcon(window.id);
+            }
         }
 
         DestroyWindow(g_controller);
