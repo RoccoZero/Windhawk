@@ -2,7 +2,7 @@
 // @id                  remember-apps-in-tray
 // @name                Remember Apps in Tray
 // @description         Send windows to the tray with a right-click and remember rules for selected apps.
-// @version             1.5.6
+// @version             1.5.7
 // @author              RoccoZero
 // @github              https://github.com/RoccoZero
 // @include             windhawk.exe
@@ -304,6 +304,7 @@ struct TrayWindow {
     bool taskbarButtonHidden = false;
     ULONGLONG iconRefreshAt = 0;
     unsigned iconRefreshes = 0;
+    bool hideWhenIconReady = false;
 };
 
 struct PendingMinimize {
@@ -767,11 +768,11 @@ NOTIFYICONDATAW IconData(const TrayWindow& window) {
 
 bool AddIcon(const TrayWindow& window) {
     HICON icon = CopyAppIcon(window);
-    if (!icon) {
+    if (!icon && !window.browser) {
         icon = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
-        if (!icon) {
-            return false;
-        }
+    }
+    if (!icon) {
+        return false;
     }
 
     auto data = IconData(window);
@@ -811,7 +812,7 @@ void ScheduleIconRefresh(TrayWindow& window) {
     if (g_iconRefreshPending && !window.iconRefreshes) {
         // A window may publish its real icon only after its first Show event.
         window.iconRefreshAt = GetTickCount64() + 250;
-        window.iconRefreshes = window.browser ? 4 : 2;
+        window.iconRefreshes = window.browser && !window.iconAdded ? 10 : 2;
     }
 }
 
@@ -854,7 +855,7 @@ bool SetIconVisible(TrayWindow& window, bool visible) {
 
     window.iconAdded = AddIcon(window);
     window.iconVisible = window.iconAdded;
-    if (window.iconAdded) {
+    if (window.iconAdded || window.browser) {
         ScheduleIconRefresh(window);
     }
     return window.iconAdded;
@@ -862,31 +863,6 @@ bool SetIconVisible(TrayWindow& window, bool visible) {
 
 bool HasIconReservation(const TrayWindow& window) {
     return GetPropW(window.hwnd, kIconProperty) == reinterpret_cast<HANDLE>(static_cast<UINT_PTR>(window.id));
-}
-
-void RefreshPendingIcons() {
-    ULONGLONG now = GetTickCount64();
-    bool pending = false;
-    for (auto& window : g_windows) {
-        if (!window.iconRefreshes) {
-            continue;
-        }
-        if (!window.iconVisible || !HasIconReservation(window)) {
-            window.iconRefreshes = 0;
-            continue;
-        }
-        if (now >= window.iconRefreshAt) {
-            RefreshIconImage(window);
-            --window.iconRefreshes;
-            window.iconRefreshAt = now + 1000;
-        }
-        pending |= window.iconRefreshes != 0;
-    }
-
-    if (!pending) {
-        KillTimer(g_controller, kIconRefreshTimer);
-        g_iconRefreshPending = false;
-    }
 }
 
 bool IsTracked(HWND hwnd) {
@@ -1039,8 +1015,11 @@ bool HideWindow(HWND hwnd) {
     RefreshIconTitle(*window);
     bool wasVisible = window->iconVisible;
     if (!SetIconVisible(*window, true)) {
-        return false;
+        // Keep the window accessible until there is a tray icon to bring it back.
+        window->hideWhenIconReady = window->browser && window->iconRefreshes != 0;
+        return window->hideWhenIconReady;
     }
+    window->hideWhenIconReady = false;
     if (wasVisible) {
         RefreshIconImage(*window);
     }
@@ -1546,6 +1525,48 @@ void UpdateTrayWindow(TrayWindow& window) {
         }
     } else if (!IsWindowVisible(hwnd)) {
         window.taskbarButtonHidden = false;
+    }
+}
+
+void RefreshPendingIcons() {
+    ULONGLONG now = GetTickCount64();
+    bool pending = false;
+    for (auto& window : g_windows) {
+        if (!window.iconRefreshes) {
+            continue;
+        }
+        if (!HasIconReservation(window) ||
+            (!window.iconVisible && !window.keepIconVisible && !window.hideWhenIconReady && !IsTracked(window.hwnd))) {
+            window.iconRefreshes = 0;
+            window.hideWhenIconReady = false;
+            continue;
+        }
+        if (now >= window.iconRefreshAt) {
+            --window.iconRefreshes;
+            window.iconRefreshAt = now + 1000;
+            if (window.iconVisible) {
+                RefreshIconImage(window);
+            } else if (!window.iconAdded && AddIcon(window)) {
+                window.iconAdded = true;
+                window.iconVisible = true;
+                window.iconRefreshes = 0;
+                if (std::exchange(window.hideWhenIconReady, false) && IsWindowVisible(window.hwnd)) {
+                    HideWindow(window.hwnd);
+                }
+                UpdateTrayWindow(window);
+            } else if (!window.iconRefreshes) {
+                window.hideWhenIconReady = false;
+                if (IsTracked(window.hwnd)) {
+                    window.restoreRequested = RestoreWindow(window.hwnd);
+                }
+            }
+        }
+        pending |= window.iconRefreshes != 0;
+    }
+
+    if (!pending) {
+        KillTimer(g_controller, kIconRefreshTimer);
+        g_iconRefreshPending = false;
     }
 }
 
