@@ -2,69 +2,121 @@
 // @id                  remember-apps-in-tray
 // @name                Remember Apps in Tray
 // @description         Send windows to the tray with a right-click and remember rules for selected apps.
-// @version             1.4.4
+// @version             1.5.1
 // @author              RoccoZero
 // @github              https://github.com/RoccoZero
 // @include             windhawk-mod-elevated.exe
 // @include             windhawk.exe
-// @compilerOptions     -ldwmapi -lshell32
+// @compilerOptions     -ldwmapi -lshell32 -lole32
 // ==/WindhawkMod==
 
 // ==WindhawkModReadme==
 /*
 # Remember Apps in Tray
 
-- **Right-click × (Close)** to save a rule and send the window to the tray.
-  Windhawk 2.0 adds the rule to **Settings → Application rules**. Windhawk
-  1.7.3 saves it in the mod's local storage.
-  It saves the executable name. For Edge and Chrome, it also adds an exact
-  title expression so browser apps with different titles stay separate.
-- **Right-click — (Minimize)** to send just this window to the tray. You can
-  disable this shortcut in Settings if you already use another mod for it.
-  Ordinary minimize keeps its standard behavior. Enable **Send to tray on
-  Minimize** to send matching windows to the tray when normally minimized.
-- **Left-click a window's tray icon** to hide or restore it. By default,
-  **Keep tray icons visible** shows an icon for each open window that matches
-  a rule, even while the window is visible. Turn this setting off to show
-  icons only for windows sent to the tray.
-- **Right-click a window's tray icon** for Hide or Restore, Close, or
-  Forget this rule. Close asks the application to close normally, so it
-  can still prompt you to save.
-- Edit or remove rules in **Windhawk Settings → Application rules**. If a rule
-  was saved locally because Windhawk could not write to Settings, use **Forget
-  this rule** in the hidden window's tray menu.
+### Window shortcuts
 
-In Windhawk Settings, **Send to tray on Close** also sends remembered windows
-to the tray when you left-click their title-bar Close button. This is on by
-default. Keyboard shortcuts such as Alt+F4 still close the window normally.
+| Action | Result |
+| --- | --- |
+| Right-click Minimize | Send this window to the tray once. |
+| Right-click Close | Remember the window and send it to the tray. Windhawk 2.0 adds a rule in Settings. Windhawk 1.7.3 stores it locally. |
+| Right-click Maximize | Toggle always-on-top. If the window is active and PowerToys Always On Top is available, the mod uses it. |
+| Left-click the tray icon | Hide or restore the window. |
+| Right-click the tray icon | Choose Hide or Restore, or close the app with its usual save prompts. Use **Forget this rule** to remove a locally saved rule. |
 
-### Application rules
+### Choose a rule mode
 
-In **Settings → Application rules**, add one entry per application or title.
+**Normal mode** uses Windows caption buttons. Start here for apps such as
+Notepad++ and for browser windows with standard controls. Right-clicking Close
+saves the executable name. For browsers it adds an exact window-title pattern
+so other browser windows can stay on the taskbar.
 
-- **notepad++.exe** matches all eligible Notepad++ windows.
-- **thunderbird.exe Write** matches Thunderbird titles containing Write, ignoring case.
-- **notepad++.exe regex:^Daily Notes** matches Notepad++ titles beginning with Daily Notes.
-  Regular expressions use case-sensitive ECMAScript syntax.
+**Graphical mode** is for custom title bars. It can detect buttons by their
+position in the window's upper corner. Append a size such as `w55h50` when the
+click zones need adjustment. The size describes one button at 100% display scaling.
+If both types of rule match the same window, the graphical rule controls the
+caption buttons.
 
-Use the actual Windows window title. The **Send to tray on Close** and
-**Send to tray on Minimize** settings apply only to matching windows.
-Caption shortcuts work on Windows 10 and 11.
+Add one rule per row and save the settings.
 
-The mod supports Windhawk 1.7.3 and 2.0. Windhawk 2.0 uses its elevated tool
-host when available, so the shortcuts also work on elevated applications.
-A regular Windhawk installation can start the
-elevated host for a user who can elevate. With portable Windhawk, run Windhawk
-as administrator to use that host.
+| Rule | Windows it matches |
+| --- | --- |
+| `notepad++.exe` | All eligible Notepad++ windows. |
+| `WhatsApp Web` | Browser windows whose titles contain “WhatsApp Web”. |
+| `thunderbird.exe Write` | Thunderbird windows whose titles contain “Write”. |
+| `notepad++.exe regex:^Daily Notes` | Notepad++ windows whose titles start with “Daily Notes”. |
+| `msedge.exe regex:^Outlook$` | Edge windows whose title is exactly “Outlook”. |
+| `"Example App.exe" Report` | Windows with “Report” in the title from an executable with spaces in its name. |
+| `Obsidian.exe w55h50` | An Obsidian graphical rule with a 55×50 button area at 100% scaling. |
 
-Unlike the catalog's [Minimize to tray](https://windhawk.net/mods/minimize-to-tray)
-mod, which is designed for one-off hiding, the main feature here is remembering
-applications and handling their future minimize events. Inspired by
-[Trayy](https://github.com/alirezagsm/Trayy-Windows).
+Plain text matches part of the actual window title, ignoring case.
+`regex:` uses case-sensitive ECMAScript regular expressions. Use `^…$` for
+an exact title or `^(Mail|Calendar)$` to match either of two titles.
 
-Windhawk restores hidden windows when the mod is disabled normally. If the
-background process is forcibly terminated, enabling the mod again can recover
-windows that were hidden before it exited.
+### Make it work the way you want
+
+- **Keep a messenger in the tray.** Add its executable or browser title and
+  leave **Send to tray on Close** on. Clicking the window's Close button hides
+  it. Alt+F4 and **Close** in the tray menu still close it.
+- **Use Minimize for regular taskbar behavior.** Leave **Send to tray on
+  Minimize** off and right-click Minimize whenever you want to hide a window.
+  Turn the setting on to send matching windows to the tray on ordinary minimize.
+- **Keep tray icons available.** **Keep tray icons visible** is on by default
+  and shows icons for matching open windows. Turn it off to show only icons
+  for windows hidden in the tray or removed from the taskbar.
+- **Keep a utility off the taskbar.** Enable **Do not show on taskbar**.
+  Matching windows retain their tray icons while open.
+- **Start with a clear desktop.** Enable **Send open apps to the tray on
+  startup** to hide matching windows that are open when the mod starts.
+- **Peek at a window.** Enable **Bring visible windows to the foreground
+  first**. The first tray click on a window behind another app brings it
+  forward. The next click hides it.
+
+### Как пользоваться
+
+Нажмите **ПКМ по «Свернуть»**, чтобы один раз убрать окно в трей.
+**ПКМ по «Закрыть»** запоминает окно и убирает его в трей.
+**ПКМ по «Развернуть»** включает или выключает закрепление поверх других окон.
+Щёлкните по значку в трее, чтобы скрыть или вернуть окно.
+
+![Русские настройки и правила в Windhawk](https://raw.githubusercontent.com/RoccoZero/Windhawk/main/docs/remember-apps-in-tray/settings-ru.png)
+
+В настройках выберите **Правила обычного режима** для стандартных кнопок
+Windows. Добавьте `notepad++.exe` для всех окон программы,
+`WhatsApp Web` для заголовка браузера или `msedge.exe regex:^Outlook$`
+для одного точного заголовка Edge.
+
+Для приложений со своими кнопками заголовка используйте **Правила
+графического режима**. Если зона кнопки не совпадает с её положением,
+укажите размер одной кнопки при масштабе 100%, например `Obsidian.exe w55h50`.
+Нажмите **Сохранить настройки**.
+
+По умолчанию окно с правилом уходит в трей по кнопке «Закрыть». Обычный
+левый клик по «Свернуть» можно настроить отдельно. Чтобы оставить значок
+только в трее, включите **Не показывать на панели задач**.
+
+### AutoHotkey v2
+
+Run the script at the same privilege level as the mod host.
+
+```ahk
+DetectHiddenWindows true
+host := WinExist("ahk_class WindhawkRememberAppsInTray")
+target := WinExist("ahk_exe notepad++.exe")
+if host && target
+    PostMessage 0x8005, 0, target, host ; Hide, or use 1 to restore
+```
+
+### Compatibility
+
+Supports Windhawk 1.7.3 and 2.0 on Windows 10 and 11. Windhawk 2.0 can use its
+elevated tool host to manage windows running as administrator. For portable
+Windhawk, start Windhawk as administrator to use that host.
+
+Disabling the mod restores hidden windows. After a forced stop, enabling the
+mod again can recover windows that were already hidden.
+
+Inspired by [Trayy](https://github.com/alirezagsm/Trayy-Windows).
 */
 // ==/WindhawkModReadme==
 
@@ -72,29 +124,66 @@ windows that were hidden before it exited.
 /*
 - rightClickMinimize: true
   $name: Right-click Minimize to send a window to the tray
+  $name:ru: Правый клик по «Свернуть» отправляет окно в трей
+  $description: Hides the window once, including windows without rules.
+  $description:ru: Однократно скрывает окно, даже если для него нет правила.
 - minimizeToTray: false
   $name: Send to tray on Minimize
-  $description: Send windows that match an application rule to the tray when minimized, including with a left-click on Minimize.
+  $name:ru: Отправлять в трей при сворачивании
+  $description: Send windows that match a rule to the tray when minimized normally.
+  $description:ru: Обычное сворачивание отправляет в трей только окна, подходящие под правило.
 - closeToTray: true
   $name: Send to tray on Close
-  $description: Left-clicking the title-bar Close button hides windows that match an application rule.
+  $name:ru: Отправлять в трей при нажатии «Закрыть»
+  $description: Clicking the title-bar Close button hides matching windows. Alt+F4 closes them normally.
+  $description:ru: Кнопка «Закрыть» в заголовке скрывает окна, подходящие под правило. Alt+F4 закрывает их как обычно.
 - keepIconsVisible: true
   $name: Keep tray icons visible
-  $description: Show an icon for each open window that matches a rule. Click its icon to hide or restore the window.
+  $name:ru: Всегда показывать значки в трее
+  $description: Show a tray icon for each matching open window. Click the icon to hide or restore the window.
+  $description:ru: Показывает значок для каждого открытого окна с правилом. Щелчок по значку скрывает или возвращает окно.
+- hideFromTaskbar: false
+  $name: Do not show on taskbar
+  $name:ru: Не показывать на панели задач
+  $description: Remove matching windows from the taskbar even while they are visible and keep a tray icon for access.
+  $description:ru: Убирает окна с правилом с панели задач, даже когда они видны. Открыть их можно через значок в трее.
+- hideOnStartup: false
+  $name: Send open apps to the tray on startup
+  $name:ru: Отправлять открытые окна в трей при запуске мода
+  $description: Hide open windows that match a rule once when the mod starts.
+  $description:ru: При запуске мода однократно скрывает открытые окна, подходящие под правила.
+- peekOnClick: false
+  $name: Bring visible windows to the foreground first
+  $name:ru: Сначала выводить открытое окно на передний план
+  $description: If a visible window is behind another app, the first tray click brings it forward and the next click hides it.
+  $description:ru: Если открытое окно перекрыто другим приложением, первый щелчок по значку поднимает его, а следующий скрывает.
 - applicationRules: [""]
-  $name: Application rules
+  $name: Normal mode rules
+  $name:ru: Правила обычного режима
   $description: >-
-    One rule per row. Enter an executable (use quotes if its name has spaces),
-    optionally followed by part of the window title or regex: and an ECMAScript title
-    expression. Examples: notepad++.exe, thunderbird.exe Write,
-    notepad++.exe regex:^Daily Notes.
-    Right-clicking Close adds a rule for that window on Windhawk 2.0.
+    For standard Windows caption buttons. Add one rule per row, for example WhatsApp Web, notepad++.exe,
+    thunderbird.exe Write, or msedge.exe regex:^Outlook$. Use quotes around executable names with spaces.
+    On Windhawk 2.0, right-clicking Close can add a rule here.
+  $description:ru: >-
+    Для стандартных кнопок заголовка Windows. Одно правило на строку. Примеры: WhatsApp Web, notepad++.exe,
+    thunderbird.exe Write или msedge.exe regex:^Outlook$. Имя файла с пробелами заключайте в кавычки.
+    В Windhawk 2.0 сюда также добавляются правила по правому клику на «Закрыть».
+- graphicalRules: [""]
+  $name: Graphical mode rules
+  $name:ru: Правила графического режима
+  $description: >-
+    For custom caption buttons. Use the same rule syntax as in normal mode. To adjust the click area, append
+    the width and height of one button at 100% scaling, for example Obsidian.exe w55h50.
+  $description:ru: >-
+    Для приложений со своими кнопками заголовка. Формат правил тот же, что в обычном режиме.
+    Чтобы уточнить зону нажатия, допишите ширину и высоту одной кнопки при масштабе 100%, например Obsidian.exe w55h50.
 */
 // ==/WindhawkModSettings==
 
 #include <windows.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -121,6 +210,8 @@ constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kGestureMessage = WM_APP + 2;
 constexpr UINT kSettingsMessage = WM_APP + 3;
 constexpr UINT kStopMessage = WM_APP + 4;
+constexpr UINT kAutomationMessage = WM_APP + 5;
+constexpr int kMaxCaptionButtonSize = 250;
 constexpr UINT_PTR kMaintenanceTimer = 1;
 
 bool EqualIgnoringCase(std::wstring_view left, std::wstring_view right) {
@@ -149,9 +240,11 @@ struct ApplicationRule {
     std::wstring title;
     std::optional<std::wregex> expression;
     std::optional<Rule> captured;
+    bool graphical = false;
+    SIZE buttonSize{};
 };
 
-enum class Action : WPARAM { Hide, Remember, CloseToTray, MinimizeToTray };
+enum class Action : WPARAM { Hide, Remember, CloseToTray, MinimizeToTray, ToggleTopmost };
 
 struct Gesture {
     HWND hwnd = nullptr;
@@ -169,6 +262,8 @@ struct TrayWindow {
     bool iconAdded = false;
     bool iconVisible = false;
     bool keepIconVisible = false;
+    bool hideTaskbarButton = false;
+    bool taskbarButtonHidden = false;
 };
 
 struct RuleSettingWrite {
@@ -188,10 +283,16 @@ HANDLE g_started;
 HHOOK g_mouseHook;
 HWINEVENTHOOK g_minimizeHook;
 UINT g_taskbarCreated;
+UINT g_shellHookMessage;
+ITaskbarList* g_taskbarList;
 bool g_rightClickMinimize;
 bool g_minimizeToTray;
 bool g_closeToTray;
 bool g_keepIconsVisible;
+bool g_hideFromTaskbar;
+bool g_peekOnClick;
+bool g_hasGraphicalRules;
+ULONGLONG g_startupHideAt;
 ULONGLONG g_nextIconScan;
 bool g_inMenu;
 bool g_stopping;
@@ -209,18 +310,21 @@ bool g_publishRules;
 std::vector<TrayWindow> g_windows;
 std::vector<PendingMinimize> g_pendingMinimizes;
 
-bool IsAppWindow(HWND hwnd) {
+bool IsTopLevelApp(HWND hwnd) {
     if (!hwnd || hwnd == g_controller || !IsWindowVisible(hwnd) ||
         GetAncestor(hwnd, GA_ROOT) != hwnd || GetWindow(hwnd, GW_OWNER)) {
         return false;
     }
 
-    LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
     LONG_PTR exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
     DWORD cloaked = 0;
     DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
-    return (style & WS_CAPTION) == WS_CAPTION && (style & WS_SYSMENU) &&
-           !(exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && !cloaked;
+    return !(exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && !cloaked;
+}
+
+bool HasNativeCaption(HWND hwnd) {
+    constexpr LONG_PTR caption = WS_CAPTION | WS_SYSMENU;
+    return (GetWindowLongPtrW(hwnd, GWL_STYLE) & caption) == caption;
 }
 
 Rule GetWindowIdentity(HWND hwnd) {
@@ -251,6 +355,14 @@ std::wstring_view ExecutableName(std::wstring_view path) {
     return slash == std::wstring_view::npos ? path : path.substr(slash + 1);
 }
 
+bool IsBrowser(std::wstring_view executable) {
+    constexpr std::wstring_view browsers[] = {
+        L"chrome.exe", L"msedge.exe", L"firefox.exe", L"opera.exe", L"iexplore.exe",
+        L"brave.exe", L"vivaldi.exe", L"chromium.exe",
+    };
+    return std::ranges::any_of(browsers, [&](auto browser) { return EqualIgnoringCase(executable, browser); });
+}
+
 auto FindSavedRule(const Rule& window) {
     return std::ranges::find_if(g_rules, [&](const Rule& rule) { return rule.Matches(window); });
 }
@@ -260,7 +372,8 @@ bool MatchesApplicationRule(const ApplicationRule& rule, const Rule& window) {
         return rule.captured->Matches(window);
     }
 
-    if (!EqualIgnoringCase(rule.executable, ExecutableName(window.path))) {
+    std::wstring_view executable = ExecutableName(window.path);
+    if (rule.executable.empty() ? !IsBrowser(executable) : !EqualIgnoringCase(rule.executable, executable)) {
         return false;
     }
 
@@ -283,6 +396,17 @@ bool MatchesApplicationRule(const ApplicationRule& rule, const Rule& window) {
 
 bool HasRules() {
     return !g_rules.empty() || !g_applicationRules.empty();
+}
+
+const ApplicationRule* FindGraphicalRule(const Rule& window) {
+    auto rule = std::ranges::find_if(g_applicationRules, [&](const ApplicationRule& candidate) {
+        return candidate.graphical && MatchesApplicationRule(candidate, window);
+    });
+    return rule == g_applicationRules.end() ? nullptr : &*rule;
+}
+
+bool IsAppWindow(HWND hwnd) {
+    return IsTopLevelApp(hwnd) && (HasNativeCaption(hwnd) || (g_hasGraphicalRules && FindGraphicalRule(GetWindowIdentity(hwnd))));
 }
 
 bool IsRemembered(HWND hwnd) {
@@ -337,17 +461,22 @@ std::wstring DecodeTitle(std::wstring_view encoded);
 void LoadApplicationRules() {
     g_applicationRules.clear();
     g_legacyRewrite.reset();
-    for (int i = 0; i < static_cast<int>(kMaxRules); ++i) {
-        PCWSTR setting = Wh_GetStringSetting(L"applicationRules[%d]", i);
+    g_hasGraphicalRules = false;
+    for (int i = 0; i < static_cast<int>(kMaxRules) * 2; ++i) {
+        bool graphical = i >= static_cast<int>(kMaxRules);
+        int index = i % static_cast<int>(kMaxRules);
+        PCWSTR setting = Wh_GetStringSetting(graphical ? L"graphicalRules[%d]" : L"applicationRules[%d]", index);
         std::wstring text(TrimRule(setting));
         Wh_FreeStringSetting(setting);
 
-        g_ruleSettings[i] = text;
+        if (!graphical) {
+            g_ruleSettings[index] = text;
+        }
         if (text.empty()) {
             continue;
         }
 
-        if (text.starts_with(L"window: ")) {
+        if (!graphical && text.starts_with(L"window: ")) {
             std::wistringstream fields(text.substr(8));
             Rule captured;
             if (!(fields >> std::quoted(captured.path) >> std::quoted(captured.windowClass) >> std::quoted(captured.title)) ||
@@ -365,38 +494,70 @@ void LoadApplicationRules() {
         }
 
         std::wstring_view row(text);
+        ApplicationRule rule{.graphical = graphical};
+        if (graphical) {
+            size_t suffix = row.find_last_of(L" \t");
+            if (suffix != std::wstring_view::npos) {
+                std::wstring_view size = row.substr(suffix + 1);
+                size_t separator = size.find(L'h');
+                if (size.starts_with(L'w') && separator != std::wstring_view::npos) {
+                    auto parseDimension = [](std::wstring_view field) -> LONG {
+                        if (field.empty() || field.size() > 3 || field.find_first_not_of(L"0123456789") != std::wstring_view::npos) {
+                            return 0;
+                        }
+
+                        LONG value = 0;
+                        for (wchar_t digit : field) {
+                            value = value * 10 + digit - L'0';
+                        }
+                        return value <= kMaxCaptionButtonSize ? value : 0;
+                    };
+                    rule.buttonSize = {parseDimension(size.substr(1, separator - 1)), parseDimension(size.substr(separator + 1))};
+                    if (rule.buttonSize.cx && rule.buttonSize.cy) {
+                        row = TrimRule(row.substr(0, suffix));
+                    } else {
+                        rule.buttonSize = {};
+                    }
+                }
+            }
+        }
+
         size_t delimiter = row.find_first_of(L" \t");
+        std::wstring_view executable = row.substr(0, delimiter);
+        std::wstring_view title = row;
         if (row.starts_with(L'"')) {
-            row.remove_prefix(1);
-            delimiter = row.find(L'"');
-            if (delimiter == std::wstring_view::npos || (delimiter + 1 < row.size() && row[delimiter + 1] != L' ' &&
-                                                          row[delimiter + 1] != L'\t')) {
-                Wh_Log(L"Invalid executable name in application rule %d", i + 1);
+            size_t closingQuote = row.find(L'"', 1);
+            if (closingQuote == std::wstring_view::npos || (closingQuote + 1 < row.size() && row[closingQuote + 1] != L' ' &&
+                                                             row[closingQuote + 1] != L'\t')) {
+                Wh_Log(L"Invalid executable name in application rule %d", index + 1);
                 continue;
             }
+
+            rule.executable = ExecutableName(row.substr(1, closingQuote - 1));
+            title = TrimRule(row.substr(closingQuote + 1));
+        } else if (executable.size() > 4 && EqualIgnoringCase(executable.substr(executable.size() - 4), L".exe")) {
+            rule.executable = ExecutableName(executable);
+            title = delimiter == std::wstring_view::npos ? std::wstring_view{} : TrimRule(row.substr(delimiter + 1));
         }
 
-        ApplicationRule rule{.executable = std::wstring(row.substr(0, delimiter))};
-        if (delimiter != std::wstring_view::npos) {
-            std::wstring_view title = TrimRule(row.substr(delimiter + 1));
-            if (title.starts_with(L"regex:")) {
-                title.remove_prefix(6);
-                if (title.empty() || title.size() > 2048) {
-                    Wh_Log(L"Invalid title expression in application rule %d", i + 1);
-                    continue;
-                }
-
-                try {
-                    rule.expression.emplace(title.begin(), title.end(), std::regex::ECMAScript | std::regex::optimize);
-                } catch (const std::regex_error&) {
-                    Wh_Log(L"Invalid title expression in application rule %d", i + 1);
-                    continue;
-                }
-            } else {
-                rule.title = title;
+        if (title.starts_with(L"regex:")) {
+            title.remove_prefix(6);
+            if (title.empty() || title.size() > 2048) {
+                Wh_Log(L"Invalid title expression in application rule %d", index + 1);
+                continue;
             }
+
+            try {
+                rule.expression.emplace(title.begin(), title.end(), std::regex::ECMAScript | std::regex::optimize);
+            } catch (const std::regex_error&) {
+                Wh_Log(L"Invalid title expression in application rule %d", index + 1);
+                continue;
+            }
+        } else {
+            rule.title = title;
         }
 
+        g_hasGraphicalRules |= graphical;
         g_applicationRules.push_back(std::move(rule));
     }
 }
@@ -788,14 +949,32 @@ void HandleGesture(HWND hwnd, Action action) {
         return;
     }
 
-    if (action == Action::Remember) {
+    if (action == Action::ToggleTopmost) {
+        if (GetForegroundWindow() == hwnd) {
+            constexpr wchar_t pinEvent[] = L"Local\\AlwaysOnTopPinEvent-892e0aa2-cfa8-4cc4-b196-ddeb32314ce8";
+            if (HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, pinEvent)) {
+                bool handled = GetForegroundWindow() == hwnd && SetEvent(event);
+                CloseHandle(event);
+                if (handled) {
+                    return;
+                }
+            }
+        }
+
+        bool pinned = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        SetWindowPos(hwnd, pinned ? HWND_NOTOPMOST : HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        return;
+    }
+
+    if (action == Action::Remember && !IsRemembered(hwnd)) {
         Rule rule = GetWindowIdentity(hwnd);
         if (rule.path.empty() || rule.windowClass.find_first_of(L"\r\n|>") != std::wstring::npos) {
             return;
         }
 
         std::wstring_view executable = ExecutableName(rule.path);
-        if (!EqualIgnoringCase(executable, L"msedge.exe") && !EqualIgnoringCase(executable, L"chrome.exe")) {
+        if (!IsBrowser(executable)) {
             rule.title.clear();
         }
 
@@ -858,35 +1037,26 @@ bool IsOverTitleBarButton(const TITLEBARINFOEX& titlebar, size_t button, POINT p
 }
 
 LRESULT CaptionHit(HWND hwnd, POINT point) {
-    constexpr size_t minimize = 2;
-    constexpr size_t maximize = 3;
-    constexpr size_t close = 5;
-    wchar_t windowClass[16];
-    if (GetClassNameW(hwnd, windowClass, ARRAYSIZE(windowClass)) && wcscmp(windowClass, L"Notepad++") == 0) {
-        TITLEBARINFOEX titlebar{};
-        if (ReadTitleBar(hwnd, titlebar) && !IsRectEmpty(&titlebar.rgrect[minimize]) &&
-            !IsRectEmpty(&titlebar.rgrect[maximize]) && !IsRectEmpty(&titlebar.rgrect[close])) {
-            // Cross-process WM_NCHITTEST can disagree with the individual
-            // caption button rectangles on Notepad++ at non-default DPI.
-            if (IsOverTitleBarButton(titlebar, minimize, point)) {
-                return HTMINBUTTON;
-            }
-            if (IsOverTitleBarButton(titlebar, maximize, point)) {
-                return HTMAXBUTTON;
-            }
-            return IsOverTitleBarButton(titlebar, close, point) ? HTCLOSE : HTNOWHERE;
+    TITLEBARINFOEX titlebar{};
+    if (ReadTitleBar(hwnd, titlebar)) {
+        // The individual DWM rectangles can be more accurate than a
+        // cross-process WM_NCHITTEST at non-default DPI.
+        if (IsOverTitleBarButton(titlebar, 2, point)) {
+            return HTMINBUTTON;
+        }
+        if (IsOverTitleBarButton(titlebar, 3, point)) {
+            return HTMAXBUTTON;
+        }
+        if (IsOverTitleBarButton(titlebar, 5, point)) {
+            return HTCLOSE;
         }
     }
+
     LPARAM coordinates = MAKELPARAM(point.x, point.y);
     DWORD_PTR hit = HTNOWHERE;
     if (SendMessageTimeoutW(hwnd, WM_NCHITTEST, 0, coordinates,
                             SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 80, &hit)) {
         return hit;
-    }
-
-    TITLEBARINFOEX titlebar{};
-    if (ReadTitleBar(hwnd, titlebar) && !IsRectEmpty(&titlebar.rgrect[close])) {
-        return IsOverTitleBarButton(titlebar, close, point) ? HTCLOSE : HTNOWHERE;
     }
 
     RECT window{};
@@ -912,6 +1082,49 @@ LRESULT CaptionHit(HWND hwnd, POINT point) {
     return offset < closeWidth ? HTCLOSE : HTNOWHERE;
 }
 
+LRESULT HitCaptionButton(HWND hwnd, POINT point) {
+    if (!hwnd) {
+        return HTNOWHERE;
+    }
+
+    if (g_hasGraphicalRules) {
+        RECT frame{};
+        if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame)))) {
+            GetWindowRect(hwnd, &frame);
+        }
+
+        UINT dpi = GetDpiForWindow(hwnd);
+        bool mirrored = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+        LONG x = mirrored ? point.x - frame.left : frame.right - 1 - point.x;
+        LONG y = point.y - frame.top;
+        int maxSize = MulDiv(kMaxCaptionButtonSize, dpi, 96);
+        if (PtInRect(&frame, point) && x < maxSize * 3 && y < maxSize && IsTopLevelApp(hwnd)) {
+            if (const auto* rule = FindGraphicalRule(GetWindowIdentity(hwnd))) {
+                if (!rule->buttonSize.cx) {
+                    // Some custom frames still expose their buttons via the native API.
+                    LRESULT hit = IsNearCaptionButtons(hwnd, point) ? CaptionHit(hwnd, point) : HTNOWHERE;
+                    if (hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE) {
+                        return hit;
+                    }
+                }
+
+                int width = MulDiv(rule->buttonSize.cx ? rule->buttonSize.cx : 46, dpi, 96);
+                int height = MulDiv(rule->buttonSize.cy ? rule->buttonSize.cy : 32, dpi, 96);
+                if (width > 0 && y < height && x < width * 3 && frame.right - frame.left >= width * 3) {
+                    constexpr LRESULT buttons[] = {HTCLOSE, HTMAXBUTTON, HTMINBUTTON};
+                    return buttons[x / width];
+                }
+
+                return HTNOWHERE;
+            }
+        }
+    }
+
+    return IsNearCaptionButtons(hwnd, point) && HasNativeCaption(hwnd) && IsTopLevelApp(hwnd)
+               ? CaptionHit(hwnd, point)
+               : HTNOWHERE;
+}
+
 LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
     if (code != HC_ACTION || g_stopping ||
         (message != WM_RBUTTONDOWN && message != WM_RBUTTONUP &&
@@ -927,7 +1140,7 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
         if (pressed.hwnd) {
             if (!g_inMenu && GetAncestor(WindowFromPoint(point), GA_ROOT) == pressed.hwnd &&
                 GetWindowThreadProcessId(pressed.hwnd, nullptr) == pressed.thread &&
-                IsNearCaptionButtons(pressed.hwnd, point) && CaptionHit(pressed.hwnd, point) == pressed.hit) {
+                HitCaptionButton(pressed.hwnd, point) == pressed.hit) {
                 PostMessageW(g_controller, kGestureMessage, static_cast<WPARAM>(pressed.action),
                              reinterpret_cast<LPARAM>(pressed.hwnd));
             }
@@ -936,19 +1149,17 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
         }
     } else if (!g_inMenu && (right || ((g_minimizeToTray || g_closeToTray) && HasRules()))) {
         HWND hwnd = GetAncestor(WindowFromPoint(point), GA_ROOT);
-        if (hwnd && IsNearCaptionButtons(hwnd, point) && IsAppWindow(hwnd)) {
-            LRESULT hit = CaptionHit(hwnd, point);
-            if (right && (hit == HTCLOSE || (hit == HTMINBUTTON && g_rightClickMinimize))) {
-                Action action = hit == HTCLOSE ? Action::Remember : Action::Hide;
-                gesture = {hwnd, GetWindowThreadProcessId(hwnd, nullptr), hit, action};
-                return 1;
-            }
+        LRESULT hit = HitCaptionButton(hwnd, point);
+        if (right && (hit == HTCLOSE || hit == HTMAXBUTTON || (hit == HTMINBUTTON && g_rightClickMinimize))) {
+            Action action = hit == HTCLOSE ? Action::Remember : hit == HTMAXBUTTON ? Action::ToggleTopmost : Action::Hide;
+            gesture = {hwnd, GetWindowThreadProcessId(hwnd, nullptr), hit, action};
+            return 1;
+        }
 
-            if (!right && ((hit == HTMINBUTTON && g_minimizeToTray) || (hit == HTCLOSE && g_closeToTray)) && IsRemembered(hwnd)) {
-                Action action = hit == HTMINBUTTON ? Action::MinimizeToTray : Action::CloseToTray;
-                gesture = {hwnd, GetWindowThreadProcessId(hwnd, nullptr), hit, action};
-                return 1;
-            }
+        if (!right && ((hit == HTMINBUTTON && g_minimizeToTray) || (hit == HTCLOSE && g_closeToTray)) && IsRemembered(hwnd)) {
+            Action action = hit == HTMINBUTTON ? Action::MinimizeToTray : Action::CloseToTray;
+            gesture = {hwnd, GetWindowThreadProcessId(hwnd, nullptr), hit, action};
+            return 1;
         }
     }
 
@@ -963,33 +1174,46 @@ void CALLBACK OnMinimize(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG chil
     }
 }
 
-BOOL CALLBACK MarkMatchingWindow(HWND hwnd, LPARAM) {
+BOOL CALLBACK MarkMatchingWindow(HWND hwnd, LPARAM hideOnStartup) {
     if ((IsTracked(hwnd) || IsAppWindow(hwnd)) && IsRemembered(hwnd)) {
-        if (TrayWindow* window = ReserveIcon(hwnd)) {
-            window->keepIconVisible = true;
-            RefreshIconTitle(*window);
+        if (g_keepIconsVisible || (g_hideFromTaskbar && g_taskbarList)) {
+            if (TrayWindow* window = ReserveIcon(hwnd)) {
+                window->hideTaskbarButton = g_hideFromTaskbar && g_taskbarList;
+                window->keepIconVisible = g_keepIconsVisible || window->hideTaskbarButton;
+                RefreshIconTitle(*window);
+            }
+        }
+
+        if (hideOnStartup && !IsTracked(hwnd)) {
+            HideWindow(hwnd);
         }
     }
 
     return TRUE;
 }
 
-void RefreshPersistentIcons() {
+void RefreshMatchingWindows(bool hideOnStartup) {
     for (auto& window : g_windows) {
         window.keepIconVisible = false;
+        window.hideTaskbarButton = false;
     }
 
-    if (g_keepIconsVisible && HasRules()) {
-        EnumWindows(MarkMatchingWindow, 0);
+    if ((g_keepIconsVisible || g_hideFromTaskbar || hideOnStartup) && HasRules()) {
+        EnumWindows(MarkMatchingWindow, hideOnStartup);
     }
 }
 
 void MaintainWindows() {
     PublishRules();
     ULONGLONG now = GetTickCount64();
-    if (now >= g_nextIconScan) {
-        RefreshPersistentIcons();
+    bool hideOnStartup = g_startupHideAt && now >= g_startupHideAt;
+    bool scan = now >= g_nextIconScan || hideOnStartup;
+    if (scan) {
         g_nextIconScan = now + 1000;
+        RefreshMatchingWindows(hideOnStartup);
+        if (hideOnStartup) {
+            g_startupHideAt = 0;
+        }
     }
 
     std::erase_if(g_pendingMinimizes, [now](const PendingMinimize& pending) {
@@ -1008,7 +1232,7 @@ void MaintainWindows() {
         return true;
     });
 
-    std::erase_if(g_windows, [](TrayWindow& window) {
+    std::erase_if(g_windows, [scan](TrayWindow& window) {
         if (!HasIconReservation(window)) {
             if (window.iconAdded) {
                 DeleteIcon(window.id);
@@ -1021,6 +1245,7 @@ void MaintainWindows() {
             window.observedHidden |= !IsWindowVisible(window.hwnd);
             if (IsHiddenOrHiding(window)) {
                 SetIconVisible(window, true);
+                window.taskbarButtonHidden = false;
                 return false;
             }
 
@@ -1029,6 +1254,13 @@ void MaintainWindows() {
 
         // Keep the same notification-area entry between hide/restore cycles.
         SetIconVisible(window, window.keepIconVisible);
+        if (g_taskbarList && IsWindowVisible(window.hwnd)) {
+            if (window.hideTaskbarButton && window.iconVisible && (scan || !window.taskbarButtonHidden)) {
+                window.taskbarButtonHidden = SUCCEEDED(g_taskbarList->DeleteTab(window.hwnd));
+            } else if (!window.hideTaskbarButton && window.taskbarButtonHidden) {
+                window.taskbarButtonHidden = FAILED(g_taskbarList->AddTab(window.hwnd));
+            }
+        }
         return false;
     });
 }
@@ -1072,6 +1304,13 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
 
     HWND hwnd = item->hwnd;
     UINT command = IsHiddenOrHiding(*item) ? 1 : 4;
+    if (select && command == 4 && g_peekOnClick && GetForegroundWindow() != hwnd) {
+        if (IsIconic(hwnd)) {
+            ShowWindowAsync(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd);
+        return;
+    }
     if (!select) {
         HMENU menu = CreatePopupMenu();
         if (!menu) {
@@ -1117,7 +1356,7 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
             break;
         }
         case 4:
-            if (g_keepIconsVisible && !IsHiddenOrHiding(*item) && IsRemembered(hwnd)) {
+            if (item->keepIconVisible && !IsHiddenOrHiding(*item) && IsRemembered(hwnd)) {
                 HideWindow(hwnd);
             }
             break;
@@ -1125,12 +1364,20 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
 }
 
 LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (g_shellHookMessage && message == g_shellHookMessage) {
+        if (g_hideFromTaskbar && wParam == HSHELL_WINDOWCREATED) {
+            g_nextIconScan = 0;
+        }
+        return 0;
+    }
+
     if (g_taskbarCreated && message == g_taskbarCreated) {
         for (auto& window : g_windows) {
             window.iconAdded = false;
             window.iconVisible = false;
         }
 
+        g_nextIconScan = 0;
         MaintainWindows();
         return 0;
     }
@@ -1144,6 +1391,23 @@ LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM l
                 HandleGesture(reinterpret_cast<HWND>(lParam), static_cast<Action>(wParam));
             }
             return 0;
+        case kAutomationMessage: {
+            HWND target = reinterpret_cast<HWND>(lParam);
+            if (!g_stopping) {
+                if (wParam == 0) {
+                    HideWindow(target);
+                } else if (wParam == 1) {
+                    auto window = std::ranges::find(g_windows, target, &TrayWindow::hwnd);
+                    if (window != g_windows.end() && HasIconReservation(*window) && IsHiddenOrHiding(*window)) {
+                        window->restoreRequested = RestoreWindow(target);
+                        if (window->restoreRequested) {
+                            SetForegroundWindow(target);
+                        }
+                    }
+                }
+            }
+            return 0;
+        }
         case kSettingsMessage:
             g_rightClickMinimize = Wh_GetIntSetting(L"rightClickMinimize");
             g_minimizeToTray = Wh_GetIntSetting(L"minimizeToTray");
@@ -1153,6 +1417,11 @@ LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM l
 
             g_closeToTray = Wh_GetIntSetting(L"closeToTray");
             g_keepIconsVisible = Wh_GetIntSetting(L"keepIconsVisible");
+            g_hideFromTaskbar = Wh_GetIntSetting(L"hideFromTaskbar");
+            g_peekOnClick = Wh_GetIntSetting(L"peekOnClick");
+            if (!Wh_GetIntSetting(L"hideOnStartup")) {
+                g_startupHideAt = 0;
+            }
             LoadApplicationRules();
             g_publishRules |= g_legacyRewrite.has_value();
             g_nextIconScan = 0;
@@ -1206,7 +1475,25 @@ DWORD WINAPI ControllerThread(void*) {
     }
 
     if (g_mouseHook && g_minimizeHook && SetTimer(g_controller, kMaintenanceTimer, 150, nullptr)) {
+        bool comInitialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        if (comInitialized && SUCCEEDED(CoCreateInstance(__uuidof(TaskbarList), nullptr, CLSCTX_INPROC_SERVER,
+                                                         IID_PPV_ARGS(&g_taskbarList)))) {
+            if (FAILED(g_taskbarList->HrInit())) {
+                std::exchange(g_taskbarList, nullptr)->Release();
+            } else {
+                g_shellHookMessage = RegisterWindowMessageW(L"SHELLHOOK");
+                if (g_shellHookMessage) {
+                    ChangeWindowMessageFilterEx(g_controller, g_shellHookMessage, MSGFLT_ALLOW, nullptr);
+                    RegisterShellHookWindow(g_controller);
+                }
+            }
+        }
+
         SendMessageW(g_controller, kSettingsMessage, 0, 0);
+        if (Wh_GetIntSetting(L"hideOnStartup")) {
+            ULONGLONG now = GetTickCount64();
+            g_startupHideAt = now + (now < 300000 ? 11000 : 150);
+        }
         LoadRules();
         g_publishRules = !g_rules.empty() || g_legacyRewrite.has_value();
         EnumWindows(RecoverWindow, 0);
@@ -1215,6 +1502,20 @@ DWORD WINAPI ControllerThread(void*) {
         MSG message;
         while (GetMessageW(&message, nullptr, 0, 0) > 0) {
             DispatchMessageW(&message);
+        }
+
+        if (g_taskbarList) {
+            DeregisterShellHookWindow(g_controller);
+            for (const auto& window : g_windows) {
+                if (window.taskbarButtonHidden && HasIconReservation(window) && IsWindowVisible(window.hwnd)) {
+                    g_taskbarList->AddTab(window.hwnd);
+                }
+            }
+            std::exchange(g_taskbarList, nullptr)->Release();
+        }
+
+        if (comInitialized) {
+            CoUninitialize();
         }
     } else {
         Wh_Log(L"Could not start the tray controller");

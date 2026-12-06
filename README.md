@@ -20,6 +20,16 @@ again to change the selection. Release the letter to insert the chosen character
 
 [Watch the 11-second Quick Accent demo (MP4)](docs/quick-accent/quick-accent-demo.mp4)
 
+## Remember Apps in Tray
+
+Right-click **Minimize** to hide a window once, or right-click **Close** to
+remember it. Click the tray icon to restore the window. Use **Normal mode rules**
+for standard caption buttons and **Graphical mode rules** for custom title bars.
+
+![Russian settings and both rule modes in Windhawk](docs/remember-apps-in-tray/settings-ru.png)
+
+[Usage and rule examples](src/remember-apps-in-tray.wh.cpp#L14)
+
 ## Publishing and updates
 
 This repository hosts the source. To submit a mod to the official catalog, open a
