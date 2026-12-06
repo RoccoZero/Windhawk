@@ -2,7 +2,7 @@
 // @id                  remember-apps-in-tray
 // @name                Remember Apps in Tray
 // @description         Right-click Close to remember which apps should go to the tray when minimized.
-// @version             1.4
+// @version             1.4.2
 // @author              RoccoZero
 // @github              https://github.com/RoccoZero
 // @include             windhawk-mod-elevated.exe
@@ -25,9 +25,9 @@
   **Keep tray icons visible** shows an icon for each open window that matches
   a rule, even while the window is visible. Turn this setting off to show
   icons only for windows sent to the tray.
-- **Right-click a window's tray icon** for Hide or Restore, Close window, or
-  Forget this rule. Close window asks the application to close normally, so
-  it can still prompt you to save.
+- **Right-click a window's tray icon** for Hide or Restore, Close, or
+  Forget this rule. Close asks the application to close normally, so it
+  can still prompt you to save.
 - Edit or remove rules in **Windhawk Settings → Application rules**. If a rule
   was saved locally because Windhawk could not write to Settings, use **Forget
   this rule** in the hidden window's tray menu.
@@ -147,7 +147,7 @@ struct ApplicationRule {
     std::optional<Rule> captured;
 };
 
-enum class Action : WPARAM { Hide, Remember, CloseToTray };
+enum class Action : WPARAM { Hide, Remember, CloseToTray, MinimizeToTray };
 
 struct Gesture {
     HWND hwnd = nullptr;
@@ -741,6 +741,13 @@ void HandleGesture(HWND hwnd, Action action) {
         }
     }
 
+    if (action == Action::MinimizeToTray) {
+        if ((!IsRemembered(hwnd) || !HideWindow(hwnd)) && !IsTracked(hwnd)) {
+            ShowWindowAsync(hwnd, SW_MINIMIZE);
+        }
+        return;
+    }
+
     if (action != Action::CloseToTray || (g_closeToTray && IsRemembered(hwnd))) {
         HideWindow(hwnd);
     }
@@ -770,7 +777,37 @@ bool IsNearCaptionButtons(HWND hwnd, POINT point) {
     return point.y < height && distanceFromEdge < MulDiv(180, dpi, 96);
 }
 
+bool ReadTitleBar(HWND hwnd, TITLEBARINFOEX& titlebar) {
+    titlebar.cbSize = sizeof(titlebar);
+    return SendMessageTimeoutW(hwnd, WM_GETTITLEBARINFOEX, 0, reinterpret_cast<LPARAM>(&titlebar),
+                               SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 80, nullptr);
+}
+
+bool IsOverTitleBarButton(const TITLEBARINFOEX& titlebar, size_t button, POINT point) {
+    constexpr DWORD unavailable = STATE_SYSTEM_UNAVAILABLE | STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN;
+    return !(titlebar.rgstate[button] & unavailable) && PtInRect(&titlebar.rgrect[button], point);
+}
+
 LRESULT CaptionHit(HWND hwnd, POINT point) {
+    constexpr size_t minimize = 2;
+    constexpr size_t maximize = 3;
+    constexpr size_t close = 5;
+    wchar_t windowClass[16];
+    if (GetClassNameW(hwnd, windowClass, ARRAYSIZE(windowClass)) && wcscmp(windowClass, L"Notepad++") == 0) {
+        TITLEBARINFOEX titlebar{};
+        if (ReadTitleBar(hwnd, titlebar) && !IsRectEmpty(&titlebar.rgrect[minimize]) &&
+            !IsRectEmpty(&titlebar.rgrect[maximize]) && !IsRectEmpty(&titlebar.rgrect[close])) {
+            // Cross-process WM_NCHITTEST can disagree with the individual
+            // caption button rectangles on Notepad++ at non-default DPI.
+            if (IsOverTitleBarButton(titlebar, minimize, point)) {
+                return HTMINBUTTON;
+            }
+            if (IsOverTitleBarButton(titlebar, maximize, point)) {
+                return HTMAXBUTTON;
+            }
+            return IsOverTitleBarButton(titlebar, close, point) ? HTCLOSE : HTNOWHERE;
+        }
+    }
     LPARAM coordinates = MAKELPARAM(point.x, point.y);
     DWORD_PTR hit = HTNOWHERE;
     if (SendMessageTimeoutW(hwnd, WM_NCHITTEST, 0, coordinates,
@@ -778,12 +815,9 @@ LRESULT CaptionHit(HWND hwnd, POINT point) {
         return hit;
     }
 
-    TITLEBARINFOEX titlebar{.cbSize = sizeof(titlebar)};
-    if (SendMessageTimeoutW(hwnd, WM_GETTITLEBARINFOEX, 0, reinterpret_cast<LPARAM>(&titlebar),
-                            SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 80, nullptr) &&
-        !IsRectEmpty(&titlebar.rgrect[5])) {
-        constexpr DWORD unavailable = STATE_SYSTEM_UNAVAILABLE | STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN;
-        return !(titlebar.rgstate[5] & unavailable) && PtInRect(&titlebar.rgrect[5], point) ? HTCLOSE : HTNOWHERE;
+    TITLEBARINFOEX titlebar{};
+    if (ReadTitleBar(hwnd, titlebar) && !IsRectEmpty(&titlebar.rgrect[close])) {
+        return IsOverTitleBarButton(titlebar, close, point) ? HTCLOSE : HTNOWHERE;
     }
 
     RECT window{};
@@ -831,13 +865,18 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
 
             return 1;
         }
-    } else if (!g_inMenu && (right || (g_closeToTray && HasRules()))) {
+    } else if (!g_inMenu && (right || HasRules())) {
         HWND hwnd = GetAncestor(WindowFromPoint(point), GA_ROOT);
         if (hwnd && IsNearCaptionButtons(hwnd, point) && IsAppWindow(hwnd)) {
             LRESULT hit = CaptionHit(hwnd, point);
-            if ((right && (hit == HTCLOSE || (hit == HTMINBUTTON && g_rightClickMinimize))) ||
-                (!right && hit == HTCLOSE && IsRemembered(hwnd))) {
-                Action action = !right ? Action::CloseToTray : hit == HTCLOSE ? Action::Remember : Action::Hide;
+            if (right && (hit == HTCLOSE || (hit == HTMINBUTTON && g_rightClickMinimize))) {
+                Action action = hit == HTCLOSE ? Action::Remember : Action::Hide;
+                gesture = {hwnd, GetWindowThreadProcessId(hwnd, nullptr), hit, action};
+                return 1;
+            }
+
+            if (!right && (hit == HTMINBUTTON || (hit == HTCLOSE && g_closeToTray)) && IsRemembered(hwnd)) {
+                Action action = hit == HTMINBUTTON ? Action::MinimizeToTray : Action::CloseToTray;
                 gesture = {hwnd, GetWindowThreadProcessId(hwnd, nullptr), hit, action};
                 return 1;
             }
@@ -970,8 +1009,8 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
             return;
         }
 
-        AppendMenuW(menu, MF_STRING, command, command == 1 ? L"Restore window" : L"Hide window");
-        AppendMenuW(menu, MF_STRING, 2, L"Close window");
+        AppendMenuW(menu, MF_STRING, command, command == 1 ? L"Restore" : L"Hide");
+        AppendMenuW(menu, MF_STRING, 2, L"Close");
         if (FindSavedRule(GetWindowIdentity(hwnd)) != g_rules.end()) {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING, 3, L"Forget this rule");
