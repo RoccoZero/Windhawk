@@ -26,9 +26,9 @@ Right-click **Minimize** to hide a window once, or right-click **Close** to
 remember it. Click the tray icon to restore the window. Use **Normal mode rules**
 for standard caption buttons and **Graphical mode rules** for custom title bars.
 
-![Russian settings and both rule modes in Windhawk](docs/remember-apps-in-tray/settings-ru.png)
+![Remember Apps in Tray settings showing Normal and Graphical mode rules](docs/remember-apps-in-tray/settings-en.png)
 
-[Usage and rule examples](src/remember-apps-in-tray.wh.cpp#L14)
+[Watch the English demo (MP4)](docs/remember-apps-in-tray/remember-apps-in-tray-demo.mp4) · [Usage and rule examples](src/remember-apps-in-tray.wh.cpp#L14)
 
 ## Publishing and updates
 

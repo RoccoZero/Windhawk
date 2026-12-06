@@ -14,6 +14,10 @@
 /*
 # Remember Apps in Tray
 
+[Watch the English demo (MP4)](https://raw.githubusercontent.com/RoccoZero/Windhawk/main/docs/remember-apps-in-tray/remember-apps-in-tray-demo.mp4)
+
+![Remember Apps in Tray settings showing Normal and Graphical mode rules](https://raw.githubusercontent.com/RoccoZero/Windhawk/main/docs/remember-apps-in-tray/settings-en.png)
+
 ### Window shortcuts
 
 | Action | Result |
@@ -78,8 +82,6 @@ an exact title or `^(Mail|Calendar)$` to match either of two titles.
 **ПКМ по «Закрыть»** запоминает окно и убирает его в трей.
 **ПКМ по «Развернуть»** включает или выключает закрепление поверх других окон.
 Щёлкните по значку в трее, чтобы скрыть или вернуть окно.
-
-![Русские настройки и правила в Windhawk](https://raw.githubusercontent.com/RoccoZero/Windhawk/main/docs/remember-apps-in-tray/settings-ru.png)
 
 В настройках выберите **Правила обычного режима** для стандартных кнопок
 Windows. Добавьте `notepad++.exe` для всех окон программы,
