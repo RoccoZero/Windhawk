@@ -26,7 +26,10 @@ Right-click **Minimize** to hide a window once, or right-click **Close** to
 remember it. Click the tray icon to restore the window. Use **Normal mode rules**
 for standard caption buttons and **Graphical mode rules** for custom title bars.
 
-![Remember Apps in Tray settings showing Normal and Graphical mode rules](docs/remember-apps-in-tray/settings-en.png)
+![Remember Apps in Tray 1.5.1 settings showing Normal and Graphical mode rules](docs/remember-apps-in-tray/settings-en.png)
+
+The settings screenshot is from 1.5.1. In 1.5.2, rules captured by right-clicking
+**Close** are managed from the tray menu.
 
 [Watch the English demo (MP4)](docs/remember-apps-in-tray/remember-apps-in-tray-demo.mp4) · [Usage and rule examples](src/remember-apps-in-tray.wh.cpp#L14)
 
