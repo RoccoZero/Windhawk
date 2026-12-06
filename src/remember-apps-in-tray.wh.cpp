@@ -1,8 +1,8 @@
 // ==WindhawkMod==
 // @id                  remember-apps-in-tray
 // @name                Remember Apps in Tray
-// @description         Right-click Close to remember which apps should go to the tray when minimized.
-// @version             1.4.2
+// @description         Send windows to the tray with a right-click and remember rules for selected apps.
+// @version             1.4.3
 // @author              RoccoZero
 // @github              https://github.com/RoccoZero
 // @include             windhawk-mod-elevated.exe
@@ -15,12 +15,14 @@
 # Remember Apps in Tray
 
 - **Right-click × (Close)** to save a rule and send the window to the tray.
-  It applies on future minimizes. Windhawk 2.0 adds the rule to **Settings →
-  Application rules**. Windhawk 1.7.3 saves it in the mod's local storage.
+  Windhawk 2.0 adds the rule to **Settings → Application rules**. Windhawk
+  1.7.3 saves it in the mod's local storage.
   For Edge and Chrome, the shortcut also saves the current title so browser
   apps with different titles stay separate.
 - **Right-click — (Minimize)** to send just this window to the tray. You can
   disable this shortcut in Settings if you already use another mod for it.
+  Ordinary minimize keeps its standard behavior. Enable **Send to tray on
+  Minimize** to send matching windows to the tray when normally minimized.
 - **Left-click a window's tray icon** to hide or restore it. By default,
   **Keep tray icons visible** shows an icon for each open window that matches
   a rule, even while the window is visible. Turn this setting off to show
@@ -45,10 +47,9 @@ In **Settings → Application rules**, add one entry per application or title.
 - **notepad++.exe regex:^Daily Notes** matches Notepad++ titles beginning with Daily Notes.
   Regular expressions use case-sensitive ECMAScript syntax.
 
-Use the actual Windows window title. The rules apply when you minimize a
-matching window or left-click its Close button. To keep the regular Close
-behavior, turn off **Send to tray on Close**. Caption shortcuts work on
-Windows 10 and 11.
+Use the actual Windows window title. The **Send to tray on Close** and
+**Send to tray on Minimize** settings apply only to matching windows.
+Caption shortcuts work on Windows 10 and 11.
 
 The mod supports Windhawk 1.7.3 and 2.0. Windhawk 2.0 uses its elevated tool
 host when available, so the shortcuts also work on elevated applications.
@@ -71,6 +72,9 @@ windows that were hidden before it exited.
 /*
 - rightClickMinimize: true
   $name: Right-click Minimize to send a window to the tray
+- minimizeToTray: false
+  $name: Send to tray on Minimize
+  $description: Send windows that match an application rule to the tray when minimized, including with a left-click on Minimize.
 - closeToTray: true
   $name: Send to tray on Close
   $description: Left-clicking the title-bar Close button hides windows that match an application rule.
@@ -180,6 +184,7 @@ HHOOK g_mouseHook;
 HWINEVENTHOOK g_minimizeHook;
 UINT g_taskbarCreated;
 bool g_rightClickMinimize;
+bool g_minimizeToTray;
 bool g_closeToTray;
 bool g_keepIconsVisible;
 ULONGLONG g_nextIconScan;
@@ -742,7 +747,7 @@ void HandleGesture(HWND hwnd, Action action) {
     }
 
     if (action == Action::MinimizeToTray) {
-        if ((!IsRemembered(hwnd) || !HideWindow(hwnd)) && !IsTracked(hwnd)) {
+        if ((!g_minimizeToTray || !IsRemembered(hwnd) || !HideWindow(hwnd)) && !IsTracked(hwnd)) {
             ShowWindowAsync(hwnd, SW_MINIMIZE);
         }
         return;
@@ -865,7 +870,7 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
 
             return 1;
         }
-    } else if (!g_inMenu && (right || HasRules())) {
+    } else if (!g_inMenu && (right || ((g_minimizeToTray || g_closeToTray) && HasRules()))) {
         HWND hwnd = GetAncestor(WindowFromPoint(point), GA_ROOT);
         if (hwnd && IsNearCaptionButtons(hwnd, point) && IsAppWindow(hwnd)) {
             LRESULT hit = CaptionHit(hwnd, point);
@@ -875,7 +880,7 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
                 return 1;
             }
 
-            if (!right && (hit == HTMINBUTTON || (hit == HTCLOSE && g_closeToTray)) && IsRemembered(hwnd)) {
+            if (!right && ((hit == HTMINBUTTON && g_minimizeToTray) || (hit == HTCLOSE && g_closeToTray)) && IsRemembered(hwnd)) {
                 Action action = hit == HTMINBUTTON ? Action::MinimizeToTray : Action::CloseToTray;
                 gesture = {hwnd, GetWindowThreadProcessId(hwnd, nullptr), hit, action};
                 return 1;
@@ -887,7 +892,7 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data) {
 }
 
 void CALLBACK OnMinimize(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
-    if (object == OBJID_WINDOW && child == CHILDID_SELF && !g_stopping &&
+    if (g_minimizeToTray && object == OBJID_WINDOW && child == CHILDID_SELF && !g_stopping &&
         IsAppWindow(hwnd) && !IsTracked(hwnd) && IsRemembered(hwnd) &&
         std::ranges::find(g_pendingMinimizes, hwnd, &PendingMinimize::hwnd) == g_pendingMinimizes.end()) {
         g_pendingMinimizes.push_back({hwnd, GetWindowThreadProcessId(hwnd, nullptr), GetTickCount64() + 1000});
@@ -1077,6 +1082,11 @@ LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM l
             return 0;
         case kSettingsMessage:
             g_rightClickMinimize = Wh_GetIntSetting(L"rightClickMinimize");
+            g_minimizeToTray = Wh_GetIntSetting(L"minimizeToTray");
+            if (!g_minimizeToTray) {
+                g_pendingMinimizes.clear();
+            }
+
             g_closeToTray = Wh_GetIntSetting(L"closeToTray");
             g_keepIconsVisible = Wh_GetIntSetting(L"keepIconsVisible");
             LoadApplicationRules();
