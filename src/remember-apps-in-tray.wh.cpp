@@ -2,7 +2,7 @@
 // @id                  remember-apps-in-tray
 // @name                Remember Apps in Tray
 // @description         Send windows to the tray with a right-click and remember rules for selected apps.
-// @version             1.4.3
+// @version             1.4.4
 // @author              RoccoZero
 // @github              https://github.com/RoccoZero
 // @include             windhawk-mod-elevated.exe
@@ -17,8 +17,8 @@
 - **Right-click × (Close)** to save a rule and send the window to the tray.
   Windhawk 2.0 adds the rule to **Settings → Application rules**. Windhawk
   1.7.3 saves it in the mod's local storage.
-  For Edge and Chrome, the shortcut also saves the current title so browser
-  apps with different titles stay separate.
+  It saves the executable name. For Edge and Chrome, it also adds an exact
+  title expression so browser apps with different titles stay separate.
 - **Right-click — (Minimize)** to send just this window to the tray. You can
   disable this shortcut in Settings if you already use another mod for it.
   Ordinary minimize keeps its standard behavior. Enable **Send to tray on
@@ -84,8 +84,8 @@ windows that were hidden before it exited.
 - applicationRules: [""]
   $name: Application rules
   $description: >-
-    One rule per row. Enter an executable, an executable followed by part of the
-    window title, or an executable followed by regex: and an ECMAScript title
+    One rule per row. Enter an executable (use quotes if its name has spaces),
+    optionally followed by part of the window title or regex: and an ECMAScript title
     expression. Examples: notepad++.exe, thunderbird.exe Write,
     notepad++.exe regex:^Daily Notes.
     Right-clicking Close adds a rule for that window on Windhawk 2.0.
@@ -171,6 +171,11 @@ struct TrayWindow {
     bool keepIconVisible = false;
 };
 
+struct RuleSettingWrite {
+    size_t index;
+    std::wstring text;
+};
+
 struct PendingMinimize {
     HWND hwnd;
     DWORD thread;
@@ -195,7 +200,9 @@ Gesture g_rightGesture;
 Gesture g_leftGesture;
 std::vector<Rule> g_rules;
 std::vector<ApplicationRule> g_applicationRules;
-std::array<bool, kMaxRules> g_occupiedRuleSettings;
+std::array<std::wstring, kMaxRules> g_ruleSettings;
+std::optional<RuleSettingWrite> g_legacyRewrite;
+std::optional<RuleSettingWrite> g_pendingRuleSetting;
 HANDLE g_settingsWriter;
 std::optional<Rule> g_ruleBeingWritten;
 bool g_publishRules;
@@ -297,16 +304,45 @@ std::wstring_view TrimRule(std::wstring_view text) {
     return text.substr(start, text.find_last_not_of(L" \t") - start + 1);
 }
 
+std::wstring FormatApplicationRule(const Rule& rule) {
+    std::wstring_view executable = ExecutableName(rule.path);
+    std::wstring text(executable);
+    if (executable.find_first_of(L" \t") != std::wstring_view::npos) {
+        text = L'"' + text + L'"';
+    }
+    if (rule.title.empty()) {
+        return text;
+    }
+
+    text += L" regex:^";
+    constexpr std::wstring_view operators = LR"(\.^$|()[]{}*+?)";
+    constexpr wchar_t hex[] = L"0123456789abcdef";
+    for (wchar_t character : rule.title) {
+        if (character < L' ' || character == 0x7F) {
+            text += {L'\\', L'x', hex[character >> 4], hex[character & 0xF]};
+        } else {
+            if (operators.find(character) != std::wstring_view::npos) {
+                text += L'\\';
+            }
+            text += character;
+        }
+    }
+
+    text += L'$';
+    return text;
+}
+
 std::wstring DecodeTitle(std::wstring_view encoded);
 
 void LoadApplicationRules() {
     g_applicationRules.clear();
+    g_legacyRewrite.reset();
     for (int i = 0; i < static_cast<int>(kMaxRules); ++i) {
         PCWSTR setting = Wh_GetStringSetting(L"applicationRules[%d]", i);
         std::wstring text(TrimRule(setting));
         Wh_FreeStringSetting(setting);
 
-        g_occupiedRuleSettings[i] = !text.empty();
+        g_ruleSettings[i] = text;
         if (text.empty()) {
             continue;
         }
@@ -321,17 +357,31 @@ void LoadApplicationRules() {
             }
 
             captured.title = DecodeTitle(captured.title);
+            if (!g_legacyRewrite) {
+                g_legacyRewrite = RuleSettingWrite{static_cast<size_t>(i), FormatApplicationRule(captured)};
+            }
             g_applicationRules.push_back({.captured = std::move(captured)});
             continue;
         }
 
-        size_t space = text.find_first_of(L" \t");
-        ApplicationRule rule{.executable = text.substr(0, space)};
-        if (space != std::wstring::npos) {
-            std::wstring_view title = TrimRule(std::wstring_view(text).substr(space + 1));
+        std::wstring_view row(text);
+        size_t delimiter = row.find_first_of(L" \t");
+        if (row.starts_with(L'"')) {
+            row.remove_prefix(1);
+            delimiter = row.find(L'"');
+            if (delimiter == std::wstring_view::npos || (delimiter + 1 < row.size() && row[delimiter + 1] != L' ' &&
+                                                          row[delimiter + 1] != L'\t')) {
+                Wh_Log(L"Invalid executable name in application rule %d", i + 1);
+                continue;
+            }
+        }
+
+        ApplicationRule rule{.executable = std::wstring(row.substr(0, delimiter))};
+        if (delimiter != std::wstring_view::npos) {
+            std::wstring_view title = TrimRule(row.substr(delimiter + 1));
             if (title.starts_with(L"regex:")) {
                 title.remove_prefix(6);
-                if (title.empty() || title.size() > 512) {
+                if (title.empty() || title.size() > 2048) {
                     Wh_Log(L"Invalid title expression in application rule %d", i + 1);
                     continue;
                 }
@@ -433,10 +483,11 @@ bool SaveRules(std::vector<Rule> rules) {
     return true;
 }
 
-auto FindCapturedRule(const Rule& rule) {
-    return std::ranges::find_if(g_applicationRules, [&](const ApplicationRule& application) {
-        return application.captured && *application.captured == rule;
-    });
+bool RuleIsInSettings(const Rule& rule) {
+    return std::ranges::find(g_ruleSettings, FormatApplicationRule(rule)) != g_ruleSettings.end() ||
+           std::ranges::any_of(g_applicationRules, [&](const ApplicationRule& application) {
+               return application.captured && *application.captured == rule;
+           });
 }
 
 // Quote one argument for Windows command-line parsing. The window title is
@@ -460,7 +511,7 @@ std::wstring QuoteArgument(std::wstring_view argument) {
     return result;
 }
 
-HANDLE StartSettingsWriter(size_t index, const Rule& rule) {
+HANDLE StartSettingsWriter(const RuleSettingWrite& rule) {
     wchar_t path[MAX_PATH];
     DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
     if (!length || length == ARRAYSIZE(path)) {
@@ -478,11 +529,9 @@ HANDLE StartSettingsWriter(size_t index, const Rule& rule) {
         return nullptr;
     }
 
-    std::wostringstream setting;
-    setting << L"applicationRules[" << index << L"]=window: " << std::quoted(rule.path) << L' ' <<
-               std::quoted(rule.windowClass) << L' ' << std::quoted(EncodeTitle(rule.title));
+    std::wstring setting = L"applicationRules[" + std::to_wstring(rule.index) + L"]=" + rule.text;
     std::wstring command = QuoteArgument(cli) + L" mod settings set --quiet " + QuoteArgument(WH_MOD_ID) + L' ' +
-                           QuoteArgument(setting.str());
+                           QuoteArgument(setting);
     STARTUPINFOW startup{.cb = sizeof(startup)};
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(cli.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
@@ -507,35 +556,50 @@ void PublishRules() {
         if (code != 0) {
             g_publishRules = false;
             g_ruleBeingWritten.reset();
+            g_pendingRuleSetting.reset();
             Wh_Log(L"Windhawk could not write the captured rule to Settings (exit code %lu)", code);
             return;
         }
     }
 
-    auto written = std::exchange(g_ruleBeingWritten, std::nullopt);
-    if (!std::exchange(g_publishRules, false) || g_rules.empty()) {
+    g_ruleBeingWritten.reset();
+    auto written = std::exchange(g_pendingRuleSetting, std::nullopt);
+    if (!std::exchange(g_publishRules, false)) {
         return;
     }
 
-    // Read the current list before choosing a free row, and keep the local copy
-    // until Windhawk reports that the same rule is present in Settings.
+    // Keep a locally captured rule until the same row appears in Settings.
     LoadApplicationRules();
-    if (written && FindCapturedRule(*written) == g_applicationRules.end()) {
+    if (written && g_ruleSettings[written->index] != written->text) {
         Wh_Log(L"The saved rule is not visible in Windhawk Settings yet");
         return;
     }
 
     auto pending = g_rules;
-    std::erase_if(pending, [](const Rule& rule) { return FindCapturedRule(rule) != g_applicationRules.end(); });
+    std::erase_if(pending, RuleIsInSettings);
     if (pending.size() != g_rules.size() && !SaveRules(std::move(pending))) {
         return;
     }
 
-    auto free = std::ranges::find(g_occupiedRuleSettings, false);
-    if (!g_rules.empty() && free != g_occupiedRuleSettings.end()) {
-        g_settingsWriter = StartSettingsWriter(free - g_occupiedRuleSettings.begin(), g_rules.front());
+    std::optional<RuleSettingWrite> next;
+    bool publishesLocalRule = false;
+    if (g_legacyRewrite) {
+        next = g_legacyRewrite;
+    } else if (!g_rules.empty()) {
+        auto free = std::ranges::find_if(g_ruleSettings, [](const auto& row) { return row.empty(); });
+        if (free != g_ruleSettings.end()) {
+            next = RuleSettingWrite{static_cast<size_t>(free - g_ruleSettings.begin()), FormatApplicationRule(g_rules.front())};
+            publishesLocalRule = true;
+        }
+    }
+
+    if (next) {
+        g_settingsWriter = StartSettingsWriter(*next);
         if (g_settingsWriter) {
-            g_ruleBeingWritten = g_rules.front();
+            g_pendingRuleSetting = std::move(next);
+            if (publishesLocalRule) {
+                g_ruleBeingWritten = g_rules.front();
+            }
             g_publishRules = true;
         }
     }
@@ -735,7 +799,7 @@ void HandleGesture(HWND hwnd, Action action) {
             rule.title.clear();
         }
 
-        if (std::ranges::find(g_rules, rule) == g_rules.end() && FindCapturedRule(rule) == g_applicationRules.end()) {
+        if (std::ranges::find(g_rules, rule) == g_rules.end() && !RuleIsInSettings(rule)) {
             auto rules = g_rules;
             rules.push_back(std::move(rule));
             if (!SaveRules(std::move(rules))) {
@@ -1090,6 +1154,7 @@ LRESULT CALLBACK ControllerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM l
             g_closeToTray = Wh_GetIntSetting(L"closeToTray");
             g_keepIconsVisible = Wh_GetIntSetting(L"keepIconsVisible");
             LoadApplicationRules();
+            g_publishRules |= g_legacyRewrite.has_value();
             g_nextIconScan = 0;
             return 0;
         case kStopMessage:
@@ -1143,7 +1208,7 @@ DWORD WINAPI ControllerThread(void*) {
     if (g_mouseHook && g_minimizeHook && SetTimer(g_controller, kMaintenanceTimer, 150, nullptr)) {
         SendMessageW(g_controller, kSettingsMessage, 0, 0);
         LoadRules();
-        g_publishRules = !g_rules.empty();
+        g_publishRules = !g_rules.empty() || g_legacyRewrite.has_value();
         EnumWindows(RecoverWindow, 0);
 
         SetEvent(g_started);
