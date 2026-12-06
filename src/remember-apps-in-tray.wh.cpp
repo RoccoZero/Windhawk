@@ -2,7 +2,7 @@
 // @id                  remember-apps-in-tray
 // @name                Remember Apps in Tray
 // @description         Send windows to the tray with a right-click and remember rules for selected apps.
-// @version             1.5.2
+// @version             1.5.3
 // @author              RoccoZero
 // @github              https://github.com/RoccoZero
 // @include             windhawk.exe
@@ -30,7 +30,7 @@ are managed from the tray menu in 1.5.2.
 | Right-click Close | Remember the window and send it to the tray. The mod stores this rule locally. |
 | Right-click Maximize | Toggle always-on-top. If the window is active and PowerToys Always On Top is available, the mod uses it. |
 | Left-click the tray icon | Hide or restore the window. |
-| Right-click the tray icon | Choose Hide or Restore, or close the app with its usual save prompts. Use **Forget this rule** to remove a locally saved rule. |
+| Right-click the tray icon | Choose Hide or Restore, or close the app with its usual save prompts. Use **Copy rule** to copy a saved rule for Settings or **Forget this rule** to remove it. |
 
 ### Choose a rule mode
 
@@ -85,7 +85,8 @@ an exact title or `^(Mail|Calendar)$` to match either of two titles.
 
 Нажмите **ПКМ по «Свернуть»**, чтобы один раз убрать окно в трей.
 **ПКМ по «Закрыть»** сохраняет правило в хранилище мода и убирает окно в трей.
-Удалить сохранённое правило можно через **Forget this rule** в меню значка.
+В меню значка **Copy rule** копирует сохранённое правило для настроек Windhawk,
+а **Forget this rule** удаляет его.
 **ПКМ по «Развернуть»** включает или выключает закрепление поверх других окон.
 Щёлкните по значку в трее, чтобы скрыть или вернуть окно.
 
@@ -367,6 +368,36 @@ Rule GetWindowIdentity(HWND hwnd) {
 std::wstring_view ExecutableName(std::wstring_view path) {
     size_t slash = path.find_last_of(L"\\/");
     return slash == std::wstring_view::npos ? path : path.substr(slash + 1);
+}
+
+std::wstring FormatSavedRule(const Rule& rule) {
+    std::wstring_view executable = ExecutableName(rule.path);
+    std::wstring text(executable);
+    if (executable.find_first_of(L" \t") != std::wstring_view::npos || executable.size() <= 4 ||
+        !EqualIgnoringCase(executable.substr(executable.size() - 4), L".exe")) {
+        text = L'"' + text + L'"';
+    }
+
+    if (rule.title.empty()) {
+        return text;
+    }
+
+    text += L" regex:^";
+    constexpr std::wstring_view operators = LR"(\.^$|()[]{}*+?)";
+    constexpr wchar_t hex[] = L"0123456789abcdef";
+    for (wchar_t character : rule.title) {
+        if (character < L' ' || character == 0x7F) {
+            text += {L'\\', L'x', hex[character >> 4], hex[character & 0xF]};
+        } else {
+            if (operators.find(character) != std::wstring_view::npos) {
+                text += L'\\';
+            }
+            text += character;
+        }
+    }
+
+    text += L'$';
+    return text;
 }
 
 bool IsBrowser(std::wstring_view executable) {
@@ -1322,6 +1353,33 @@ UINT ShowMenu(HMENU menu, POINT point) {
     return g_stopping ? 0 : command;
 }
 
+bool CopyRuleToClipboard(const Rule& rule) {
+    std::wstring text = FormatSavedRule(rule);
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t));
+    if (!memory) {
+        return false;
+    }
+
+    auto* buffer = static_cast<wchar_t*>(GlobalLock(memory));
+    if (!buffer) {
+        GlobalFree(memory);
+        return false;
+    }
+
+    std::copy_n(text.c_str(), text.size() + 1, buffer);
+    GlobalUnlock(memory);
+    bool copied = false;
+    if (OpenClipboard(g_controller)) {
+        copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+        CloseClipboard();
+    }
+
+    if (!copied) {
+        GlobalFree(memory);
+    }
+    return copied;
+}
+
 void OnTrayIcon(UINT id, UINT event, POINT point) {
     bool select = event == WM_LBUTTONUP || event == NIN_KEYSELECT;
     if ((event != WM_CONTEXTMENU && !select) || g_inMenu) {
@@ -1362,6 +1420,7 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
         AppendMenuW(menu, MF_STRING, 2, L"Close");
         if (FindSavedRule(GetWindowIdentity(hwnd)) != g_rules.end()) {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, 5, L"Copy rule");
             AppendMenuW(menu, MF_STRING, 3, L"Forget this rule");
         }
 
@@ -1388,10 +1447,15 @@ void OnTrayIcon(UINT id, UINT event, POINT point) {
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
             break;
-        case 3: {
+        case 3:
+        case 5: {
             auto rule = FindSavedRule(GetWindowIdentity(hwnd));
             if (rule != g_rules.end()) {
-                ForgetRule(*rule);
+                if (command == 3) {
+                    ForgetRule(*rule);
+                } else if (!CopyRuleToClipboard(*rule)) {
+                    Wh_Log(L"Could not copy the saved rule to the clipboard");
+                }
             }
 
             break;
