@@ -6,14 +6,21 @@ with the corresponding `.wh.cpp` file, then compile and enable the mod.
 
 | Mod | Source |
 | --- | --- |
-| Glass Cursor — Shake to Find | [glass-cursor-shake-to-find.wh.cpp](src/glass-cursor-shake-to-find.wh.cpp) |
+| Better Cursor | [better-cursor.wh.cpp](src/better-cursor.wh.cpp) |
 | Quick Accent | [quick-accent.wh.cpp](src/quick-accent.wh.cpp) |
 | Remember Apps in Tray | [remember-apps-in-tray.wh.cpp](src/remember-apps-in-tray.wh.cpp) |
 
-## Glass Cursor — Shake to Find
+## Better Cursor
 
 Shake the mouse back and forth to enlarge the glass cursor. Keep shaking to
-grow it further, then stop to let it shrink. Disable the original Refractive
+grow it further, then stop to let it shrink. Screen sharing mode includes the glass and shake
+animation in full-display captures. Turn it off for live refraction.
+If Discord adds a second arrow, enable **Hide duplicate pointer**. This
+temporarily changes system cursor images for the entire desktop while the
+glass is visible. Restart the mod if Windows fails to restore them after a crash.
+**Animate scrolling** shows the direction of horizontal and vertical scrolling.
+
+Disable the previous Glass Cursor fork, the original Refractive
 Glass Cursor and standalone Shake to Find Cursor before enabling this mod.
 
 Based on [Refractive Glass Cursor](https://windhawk.net/mods/refractive-glass-cursor)

@@ -1,35 +1,45 @@
 // ==WindhawkMod==
-// @id              glass-cursor-shake-to-find
-// @name            Glass Cursor — Shake to Find
-// @description     Shake the mouse to enlarge a refractive glass cursor. It smoothly returns to normal when you stop.
-// @description:pl-PL Potrząśnij myszą, aby powiększyć szklany kursor. Po chwili płynnie wróci do zwykłego rozmiaru.
-// @version         1.1.0
+// @id              better-cursor
+// @name            Better Cursor
+// @description     A glass cursor with shake to find, motion blur, and a screen sharing mode for recordings and calls.
+// @description:pl-PL Szklany kursor z powiększaniem po potrząśnięciu, rozmyciem ruchu i trybem nagrywania ekranu.
+// @version         1.3.0
 // @author          RoccoZero, janu832
 // @github          https://github.com/RoccoZero
+// @include         windhawk-mod-uiaccess.exe
+// @include         windhawk-mod.exe
 // @include         windhawk.exe
 // @compilerOptions -ld3d11 -ldxgi -ldcomp -ld3dcompiler_47 -ldwmapi -lshcore -lshell32 -lgdi32 -luuid
 // ==/WindhawkMod==
 
 // ==WindhawkModReadme==
 /*
-# Glass Cursor — Shake to Find
+# Better Cursor
 
 Shake the mouse back and forth to enlarge the glass up to 4x by default.
 Keep shaking to grow it further. The glass shrinks back after a short pause.
-The gesture uses the positions already sampled by the renderer. It never
-replaces the Windows cursor scheme. In Lens mode only the lens grows.
+The gesture uses the positions already sampled by the renderer. In Lens mode only the lens grows.
 
 Disable standalone Shake to Find Cursor and other cursor overlays first.
 If rendering stalls, the normal cursor returns until frames resume.
 
 ![The glass cursor over text, code and a wallpaper](https://raw.githubusercontent.com/janu832/windhawk-mods/refractive-glass-cursor-images/refractive-glass-cursor.gif)
 
-*Rendered with the mod's own shader and physics, since the glass can't be
-recorded from the screen.*
+**Screen sharing mode** (on by default) draws translucent glass with highlights,
+a shadow and an animated trail. Share or record the entire display to include
+the cursor and its shake animation. If the recorder adds a second pointer,
+turn off its own cursor capture. Sharing a single app can omit overlays.
 
-Turns the Windows cursor into a piece of liquid glass. It isn't a replaced
-cursor image: the mod captures the desktop on the GPU, and a shader refracts
-whatever is really behind the cursor.
+**Hide duplicate pointer** is optional for apps that capture the Windows
+cursor separately. While the glass replaces the pointer, this temporarily
+makes standard system cursors transparent across the desktop. It restores
+the saved cursor scheme on disable, on fallback and after a restart of the
+mod. If the process is killed, re-enable the mod or reapply the Windows
+cursor scheme. Leave this option off when sharing only an application window.
+
+Turn screen sharing mode off for live refraction, magnification, frosting and dispersion.
+The preview above shows live refraction. In this mode the overlay is excluded
+from capture so it cannot feed back into its own image.
 
 * **Any size** from 16 to 400 px, applied as soon as the settings are saved.
 * **Four styles**: an arrow, a classic arrow with a tail, a drop, and a lens
@@ -37,8 +47,8 @@ whatever is really behind the cursor.
 * Refraction, color dispersion, frosting, tint, highlights and shadow.
 * The arrow, hand, text, resize and other cursors flow into each other.
 * The glass stretches when it moves and gives way when you click.
-* **Motion blur**: a fast cursor leaves a streak of glass, which refracts the
-  screen too. It can be turned off or adjusted.
+* Two chevrons follow the wheel direction and fade out when scrolling stops.
+* **Motion blur** leaves an adjustable glass trail behind the cursor.
 
 ## Requirements
 
@@ -49,8 +59,7 @@ Windows 10 version 2004 or newer, and a graphics card with DirectX 11.
 The mod gives the normal cursor back on purpose in these cases, so that the
 pointer never disappears:
 
-* over the Start menu, the notification center and other system windows which
-  are above all normal windows,
+* over system windows such as Start only if the Windhawk UIAccess host is unavailable,
 * when an app uses a cursor of its own, such as a brush in a paint program,
 * in full-screen games and apps (this can be turned off),
 * on the lock screen and in UAC prompts.
@@ -60,30 +69,11 @@ pointer never disappears:
 * The glass is drawn by the desktop compositor rather than by the hardware
   cursor layer, so it's about 1-2 frames behind a fast mouse. The **Lens** style
   keeps the normal cursor on top, for aiming without a delay.
-* The glass isn't visible in screenshots, recordings and shared screens. It has
-  to be excluded from screen capture, or it would refract itself. The normal
-  cursor is hidden meanwhile, so they may show no cursor at all. Turn the mod off
-  or use the **Lens** style if others need to see where you point.
-* The mod captures the screen with Desktop Duplication, which Windows allows for
-  only a few apps at a time (four by default). If a recording or remote desktop
-  tool can't start its capture, turn the mod off while you use it.
+* Live refraction uses Desktop Duplication. Switch to screen sharing mode to
+  free that capture session for a recorder or remote desktop tool.
 * Don't use it together with other mods which hide or draw the cursor.
 * If the mod's process is killed and the cursor doesn't come back, disable and
   enable the mod.
-
-## Similar mods
-
-* **Liquid Glass Style Cursor** draws its glass into the Windows cursor itself.
-  Its cursor has no delay and is meant to be visible in recordings, but its size
-  is limited by what Windows allows for a cursor. It's a round lens that turns
-  into bars and rings. This mod draws an overlay instead, which is a little
-  behind the mouse and can't be recorded, but can have any size and draw outside
-  of the cursor. That's what the motion blur needs. It also keeps the usual
-  outlines, such as the arrow and the hand.
-* **Animated Dynamic Cursor** swings and stretches the image of your own cursor.
-  It doesn't look at what's behind the cursor, so there's no glass.
-* **Pointer Afterimage Motion Blur** adds a blur to your own cursor. Here, the
-  blur is a streak of glass which refracts the screen.
 
 ## Credits
 
@@ -101,6 +91,15 @@ Blur](https://github.com/sidlikesgrapess/CursorMotionBlur) by sidlikesgrapess
 
 // ==WindhawkModSettings==
 /*
+- screenSharing: true
+  $name: Screen sharing mode
+  $name:pl-PL: Tryb udostępniania ekranu
+  $description: Show translucent glass and shake animations in full-display captures. Turn off for live refraction, magnification, frosting and dispersion.
+  $description:pl-PL: Pokazuje półprzezroczysty kursor i powiększenie na nagraniach całego ekranu. Wyłącz, aby przywrócić załamanie obrazu.
+- hideDuplicatePointer: false
+  $name: Hide duplicate pointer in screen sharing mode
+  $description: For Discord and recorders that add their own pointer. Temporarily changes system cursors across the desktop. If the mod is killed, restart it to restore them.
+  $name:pl-PL: Ukryj drugi wskaźnik podczas udostępniania ekranu
 - size: 56
   $name: Size (px)
   $name:pl-PL: Rozmiar (px)
@@ -206,6 +205,10 @@ Blur](https://github.com/sidlikesgrapess/CursorMotionBlur) by sidlikesgrapess
 - clickEffect: true
   $name: React to clicks
   $name:pl-PL: Ugięcie przy kliknięciu
+- scrollEffect: true
+  $name: Animate scrolling
+  $name:pl-PL: Animacja przewijania
+  $description: Show moving chevrons beside the cursor for vertical and horizontal wheel input.
 - motionBlur: true
   $name: Motion blur
   $name:pl-PL: Rozmycie w ruchu
@@ -349,6 +352,8 @@ using Microsoft::WRL::ComPtr;
 enum class Style { Arrow, Classic, Drop, Lens };
 
 struct Settings {
+    bool screenSharing;
+    bool hideDuplicatePointer;
     float size;
     bool scaleWithDpi;
     Style style;
@@ -363,6 +368,7 @@ struct Settings {
     float shadow;
     float wobble;
     bool clickEffect;
+    bool scrollEffect;
     bool motionBlur;
     float trailOpacity;
     float trailSeconds;
@@ -381,6 +387,8 @@ static float GetPercent(PCWSTR name, int lo, int hi) {
 
 static Settings LoadSettings() {
     Settings s{};
+    s.hideDuplicatePointer = Wh_GetIntSetting(L"hideDuplicatePointer") != 0;
+    s.screenSharing = Wh_GetIntSetting(L"screenSharing") != 0;
     s.size = (float)std::clamp(Wh_GetIntSetting(L"size"), 16, 400);
     s.scaleWithDpi = Wh_GetIntSetting(L"scaleWithDpi") != 0;
 
@@ -400,6 +408,7 @@ static Settings LoadSettings() {
     s.tintOpacity = GetPercent(L"tintOpacity", 0, 100);
     s.shadow = GetPercent(L"shadow", 0, 100);
     s.wobble = GetPercent(L"wobble", 0, 200);
+    s.scrollEffect = Wh_GetIntSetting(L"scrollEffect") != 0;
     s.clickEffect = Wh_GetIntSetting(L"clickEffect") != 0;
     s.motionBlur = Wh_GetIntSetting(L"motionBlur") != 0;
     s.trailOpacity = GetPercent(L"trailOpacity", 1, 100);
@@ -782,10 +791,11 @@ struct alignas(16) GlassConstants {
     float whiteScale;
     float pathCount;   // Steps in use, 0 = no motion blur.
     float head;        // Opacity of the sharp glass in front of the blur.
-    float pad;
+    float screenSharing;
     // Where the glass was, from now back in time: x and y in pixels from the
     // hotspot, and how much the step from here to the next one covers.
     float path[kPathMax + 1][4];
+    float scroll[4];  // Direction, phase and opacity.
 };
 
 static const char kShader[] = R"(
@@ -815,8 +825,9 @@ cbuffer Constants : register(b0) {
     float g_whiteScale;
     float g_pathCount;
     float g_head;
-    float g_pad;
+    float g_screenSharing;
     float4 g_path[65];
+    float4 g_scroll;
 };
 
 Texture2D g_screen : register(t0);
@@ -862,6 +873,10 @@ struct VsOut {
 VsOut VsMain(uint id : SV_VertexID) {
     VsOut o;
     o.pos = float4(id == 1 ? 3.0 : -1.0, id == 2 ? -3.0 : 1.0, 0.0, 1.0);
+    if (g_screenSharing > 0.5) {
+        o.luma = 0.55;
+        return o;
+    }
     // Average brightness behind the glass.
     float sum = 0.0;
     for (int i = 0; i < 24; i++) {
@@ -877,6 +892,13 @@ VsOut VsMain(uint id : SV_VertexID) {
 // What's seen through the glass at `p`, whose hotspot is `shift` away from the
 // current one, before any light on it.
 float3 Refract(float2 p, float2 shift, float2 n, float bright, float contrast) {
+    // In recordings the compositor supplies the background through alpha.
+    if (g_screenSharing > 0.5) {
+        float light = saturate(0.52 + dot(n, float2(-0.32, -0.45)) -
+                               (p.y - shift.y) / g_scale * 0.25);
+        float3 frost = lerp(float3(0.29, 0.42, 0.59), float3(0.92, 0.97, 1.0), light);
+        return lerp(frost, g_tint.rgb, g_tint.a);
+    }
     // The bevel bends the view towards the inside of the glass.
     float2 zc = g_center * g_scale + shift;
     float2 at = zc + (p - zc) / g_zoom;
@@ -987,7 +1009,32 @@ float4 Sharp(float2 p, float bright) {
         float3 mark = lerp(float3(1.0, 1.0, 1.0), float3(0.05, 0.07, 0.10), bright);
         col = lerp(col, mark, onRing * g_busy * pow(turn, 2.2) * 0.85);
     }
+    if (g_screenSharing > 0.5) {
+        float rim = saturate(contour + shine * g_highlight + length(n) * 0.45);
+        col *= 1.0 - contour * g_contrast * 0.85;
+        cover *= lerp(0.44 + 0.36 * g_tint.a, 1.0, rim);
+    }
     return float4(col * cover, cover + (1.0 - cover) * shadow);
+}
+
+float4 ScrollIndicator(float2 p) {
+    float2 direction = g_scroll.xy;
+    float unit = clamp(g_scale / 26.0, 0.72, 1.8);
+    float2 offset = p - float2(0.89, 0.25) * g_scale;
+    float2 q = float2(abs(dot(offset, direction.yx)), dot(offset, direction)) / unit;
+    float4 result = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        float step = k + g_scroll.z;
+        float strength = saturate(min(step, 3.0 - step));
+        float2 v = q - float2(0.0, (step - 1.5) * 6.0 + 2.0);
+        float2 arm = float2(4.0, -3.5);
+        float d = length(v - arm * saturate(dot(v, arm) / dot(arm, arm)));
+        float alpha = saturate((2.05 - d) * unit + 0.5) * strength;
+        float core = saturate((1.05 - d) * unit + 0.5);
+        float3 color = lerp(float3(0.04, 0.10, 0.18), float3(0.85, 0.96, 1.0), core);
+        result += float4(color * alpha, alpha) * (1.0 - result.a);
+    }
+    return result * g_scroll.w;
 }
 
 float4 PsMain(VsOut i) : SV_Target {
@@ -996,6 +1043,10 @@ float4 PsMain(VsOut i) : SV_Target {
     float4 result = Sharp(p, bright) * g_head;
     if (g_pathCount > 0.0 && result.a < 0.999) {
         result += Streak(p, i.pos.xy, bright) * (1.0 - result.a);
+    }
+    if (g_scroll.w > 0.0) {
+        float4 indicator = ScrollIndicator(p);
+        result = indicator + result * (1.0 - indicator.a);
     }
     return result * g_opacity;
 }
@@ -1428,6 +1479,10 @@ struct Screen {
 class SystemCursor {
    public:
     bool Init() {
+        if (Wh_GetIntValue(L"cursorsModified", 0)) {
+            s_modified = true;
+            RestoreImages();
+        }
         m_module = LoadLibraryExW(L"magnification.dll", nullptr,
                                   LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (m_module) {
@@ -1461,21 +1516,73 @@ class SystemCursor {
 
     // From any thread, if the one which hides it doesn't respond.
     static void ForceShow() {
+        RestoreImages();
         if (s_show) {
             s_show(TRUE);
         }
     }
 
     // Keeps trying if it fails, since it can while a secure desktop is shown.
-    bool SetHidden(bool hidden) {
+    bool SetHidden(bool hidden, bool hideImage = false) {
+        if (!hidden || !hideImage) {
+            RestoreImages();
+            m_masked = nullptr;
+        }
         if (hidden != m_hidden && s_show && s_show(!hidden)) {
             m_hidden = hidden;
+        }
+        if (hidden && m_hidden && hideImage) {
+            HideImage();
         }
         return m_hidden == hidden;
     }
 
    private:
+    // Some recorders draw the image returned by GetCursorInfo even when
+    // MagShowSystemCursor has hidden the hardware pointer locally.
+    void HideImage() {
+        CURSORINFO ci{sizeof(ci)};
+        if (!GetCursorInfo(&ci) || !ci.hCursor || ci.hCursor == m_masked) {
+            return;
+        }
+
+        static const PCWSTR ids[] = {
+            IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_CROSS, IDC_SIZENS, IDC_SIZEWE,
+            IDC_SIZENWSE, IDC_SIZENESW, IDC_SIZEALL, IDC_NO, IDC_WAIT,
+            IDC_APPSTARTING, IDC_HELP, IDC_UPARROW,
+        };
+        for (PCWSTR id : ids) {
+            if (LoadCursorW(nullptr, id) != ci.hCursor) {
+                continue;
+            }
+            if (!s_modified && !Wh_SetIntValue(L"cursorsModified", 1)) {
+                return;
+            }
+            s_modified = true;
+            BYTE andMask[32 * 4], xorMask[32 * 4]{};
+            memset(andMask, 0xff, sizeof(andMask));
+            HCURSOR blank = CreateCursor(nullptr, 0, 0, 32, 32, andMask, xorMask);
+            if (blank && SetSystemCursor(blank, LOWORD(id))) {
+                m_masked = ci.hCursor;
+            }
+            return;
+        }
+    }
+
+    static void RestoreImages() {
+        if (s_modified && SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0)) {
+            s_modified = false;
+            Wh_SetIntValue(L"cursorsModified", 0);
+        }
+    }
+
+    static inline std::atomic<bool> s_modified{false};
+    HCURSOR m_masked = nullptr;
+
     static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
+        if (s_modified) {
+            SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0);
+        }
         if (s_show) {
             s_show(TRUE);
         }
@@ -1713,6 +1820,7 @@ static void FillConstants(GlassConstants& c,
     motion.GetInverse(c.inverse);
     c.scale = motion.Scale();
     c.opacity = motion.opacity;
+    c.screenSharing = s.screenSharing;
     // Thin shapes can't bend as much, or they'd show things from outside.
     float bevel = from.bevel * (1 - t) + to.bevel * t;
     c.refraction = s.refraction * c.scale * bevel * 1.7f;
@@ -2045,22 +2153,27 @@ class Renderer {
                              offset.y + size.cy};
             constants.origin[0] = (float)(offset.x + cursor.x - area.left);
             constants.origin[1] = (float)(offset.y + cursor.y - area.top);
-            for (auto& screen : screens) {
-                // Usually one, or more if the glass is between monitors.
-                RECT part = screen->rect;
-                OffsetRect(&part, whole.left - area.left,
-                           whole.top - area.top);
-                if (!screen->complete || !IntersectRect(&part, &part, &whole)) {
-                    continue;
+            if (constants.screenSharing > 0) {
+                m_painter.Draw(m_context.Get(), target.Get(), whole, whole,
+                               constants, nullptr, from, to);
+            } else {
+                for (auto& screen : screens) {
+                    // Usually one, or more if the glass is between monitors.
+                    RECT part = screen->rect;
+                    OffsetRect(&part, whole.left - area.left,
+                               whole.top - area.top);
+                    if (!screen->complete || !IntersectRect(&part, &part, &whole)) {
+                        continue;
+                    }
+                    constants.cursor[0] = (float)(cursor.x - screen->rect.left);
+                    constants.cursor[1] = (float)(cursor.y - screen->rect.top);
+                    screen->GetUv(constants.uvMatrix, constants.uvOffset);
+                    constants.linearInput =
+                        screen->desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+                    constants.whiteScale = screen->whiteScale;
+                    m_painter.Draw(m_context.Get(), target.Get(), whole, part,
+                                   constants, screen->view.Get(), from, to);
                 }
-                constants.cursor[0] = (float)(cursor.x - screen->rect.left);
-                constants.cursor[1] = (float)(cursor.y - screen->rect.top);
-                screen->GetUv(constants.uvMatrix, constants.uvOffset);
-                constants.linearInput =
-                    screen->desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
-                constants.whiteScale = screen->whiteScale;
-                m_painter.Draw(m_context.Get(), target.Get(), whole, part,
-                               constants, screen->view.Get(), from, to);
             }
         }
         HRESULT endHr = m_surface->EndDraw();
@@ -2069,10 +2182,18 @@ class Renderer {
         }
 
         // The picture and its position change together, in one commit.
-        m_visual->SetOffsetX((float)(area.left - windowOrigin.x));
-        m_visual->SetOffsetY((float)(area.top - windowOrigin.y));
+        hr = m_visual->SetOffsetX((float)(area.left - windowOrigin.x));
+        if (SUCCEEDED(hr)) {
+            hr = m_visual->SetOffsetY((float)(area.top - windowOrigin.y));
+        }
+        if (FAILED(hr)) {
+            return hr;
+        }
         if (!m_contentSet) {
-            m_visual->SetContent(m_surface.Get());
+            hr = m_visual->SetContent(m_surface.Get());
+            if (FAILED(hr)) {
+                return hr;
+            }
             m_contentSet = true;
         }
         return m_composition->Commit();
@@ -2082,8 +2203,11 @@ class Renderer {
         if (!m_contentSet) {
             return S_OK;
         }
+        HRESULT hr = m_visual->SetContent(nullptr);
+        if (FAILED(hr)) {
+            return hr;
+        }
         m_contentSet = false;
-        m_visual->SetContent(nullptr);
         return m_composition->Commit();
     }
 
@@ -2130,7 +2254,7 @@ class Overlay {
     }
 
    private:
-    enum class Visibility { Hidden, WithCursor, GlassOnly };
+    enum class Visibility { Hidden, WithCursor, GlassOnly, GlassForCapture };
 
     static DWORD WINAPI RenderThread(LPVOID param) {
         auto* self = static_cast<Overlay*>(param);
@@ -2164,10 +2288,13 @@ class Overlay {
             ShowWindow(m_window, hideWindow ? SW_HIDE : SW_SHOWNOACTIVATE);
             m_windowHidden = hideWindow;
         }
-        m_systemCursor.SetHidden(visibility == Visibility::GlassOnly);
+        bool hideImage = visibility == Visibility::GlassForCapture;
+        bool hideCursor = (visibility == Visibility::GlassOnly || hideImage) &&
+                          IsWindowVisible(m_window) && !IsIconic(m_window);
+        m_systemCursor.SetHidden(hideCursor, hideImage);
     }
 
-    static constexpr WCHAR kClassName[] = L"GlassCursorShakeToFind_" WH_MOD_ID;
+    static constexpr WCHAR kClassName[] = L"BetterCursor_" WH_MOD_ID;
 
     bool Init() {
         auto user32 = GetModuleHandleW(L"user32.dll");
@@ -2191,15 +2318,22 @@ class Overlay {
         m_window = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT |
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            kClassName, L"Glass Cursor — Shake to Find", WS_POPUP, 0, 0, 1, 1, nullptr,
+            kClassName, L"Better Cursor", WS_POPUP, 0, 0, 1, 1, nullptr,
             nullptr, wc.hInstance, this);
         if (!m_window) {
             Wh_Log(L"CreateWindowEx failed: %u", GetLastError());
             return false;
         }
-        SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
+        constexpr DWORD kUiAccessBand = 2;
+        m_windowBand = WindowBand(m_window);
+        m_uiAccessBand = m_windowBand == kUiAccessBand;
+        if (!SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA)) {
+            Wh_Log(L"SetLayeredWindowAttributes failed: %u", GetLastError());
+            return false;
+        }
         // Without this, the glass would capture and refract itself.
-        if (!SetWindowDisplayAffinity(m_window, WDA_EXCLUDEFROMCAPTURE)) {
+        if (!m_settings.screenSharing &&
+            !SetWindowDisplayAffinity(m_window, WDA_EXCLUDEFROMCAPTURE)) {
             Wh_Log(L"Windows 10 2004 or newer is needed: %u", GetLastError());
             return false;
         }
@@ -2207,6 +2341,10 @@ class Overlay {
         SetPropW(m_window, L"NonRudeHWND", (HANDLE)TRUE);
         FitWindow();
 
+        RAWINPUTDEVICE mouse{1, 2, RIDEV_INPUTSINK, m_window};
+        if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse))) {
+            Wh_Log(L"Could not register for mouse wheel input: %u", GetLastError());
+        }
         m_canHide = m_systemCursor.Init();
         return true;
     }
@@ -2229,6 +2367,22 @@ class Overlay {
         }
         auto* self = (Overlay*)GetWindowLongPtrW(window, GWLP_USERDATA);
         switch (message) {
+            case WM_INPUT: {
+                RAWINPUT input{};
+                UINT size = sizeof(input);
+                if (self && GetRawInputData((HRAWINPUT)lParam, RID_INPUT, &input,
+                                            &size, sizeof(RAWINPUTHEADER)) == sizeof(input) &&
+                    input.header.dwType == RIM_TYPEMOUSE) {
+                    const auto& mouse = input.data.mouse;
+                    SHORT delta = (SHORT)mouse.usButtonData;
+                    if (delta && (mouse.usButtonFlags & RI_MOUSE_WHEEL)) {
+                        self->m_wheel = delta > 0 ? -1 : 1;
+                    } else if (delta && (mouse.usButtonFlags & RI_MOUSE_HWHEEL)) {
+                        self->m_wheel = delta > 0 ? 2 : -2;
+                    }
+                }
+                break;
+            }
             case WM_NCHITTEST:
                 return HTTRANSPARENT;
             case WM_DISPLAYCHANGE:
@@ -2295,7 +2449,7 @@ class Overlay {
             if (!window) {
                 return;
             }
-            if (IsWindowVisible(window) && WindowBand(window) <= 1) {
+            if (IsWindowVisible(window) && WindowBand(window) == m_windowBand) {
                 SetWindowPos(m_window, HWND_TOPMOST, 0, 0, 0, 0,
                              SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
                                  SWP_NOOWNERZORDER | SWP_NOSENDCHANGING);
@@ -2304,14 +2458,14 @@ class Overlay {
         }
     }
 
-    static bool IsFullscreen() {
+    bool IsFullscreen() const {
         QUERY_USER_NOTIFICATION_STATE state;
         if (SUCCEEDED(SHQueryUserNotificationState(&state)) &&
             state == QUNS_RUNNING_D3D_FULL_SCREEN) {
             return true;
         }
         HWND window = GetForegroundWindow();
-        if (!window || window == GetShellWindow() ||
+        if (!window || WindowBand(window) > 1 || window == GetShellWindow() ||
             (GetWindowLongW(window, GWL_STYLE) & WS_THICKFRAME)) {
             return false;
         }
@@ -2343,6 +2497,7 @@ class Overlay {
 
     bool EnsureRenderer(HMONITOR monitor) {
         if (m_displayChanged.exchange(false)) {
+            SetVisibility(Visibility::Hidden);
             m_renderer = nullptr;
             m_measured = nullptr;
             FitWindow();
@@ -2364,8 +2519,26 @@ class Overlay {
             m_rendererRetryAt = now + 2000;
             return false;
         }
+        m_motion.opacity = 0;
         m_renderer = std::move(renderer);
         return true;
+    }
+
+    bool UpdateScroll(ULONGLONG now, bool visible) {
+        int wheel = m_wheel.exchange(0);
+        bool wasActive = m_scrollDirection != 0;
+        if (!visible || !m_settings.scrollEffect) {
+            m_scrollDirection = 0;
+        } else if (wheel) {
+            if (wheel != m_scrollDirection) {
+                m_scrollStart = now;
+            }
+            m_scrollDirection = wheel;
+            m_scrollLast = now;
+        } else if (now - m_scrollLast >= 350) {
+            m_scrollDirection = 0;
+        }
+        return wasActive || m_scrollDirection != 0;
     }
 
     void Tick() {
@@ -2380,7 +2553,17 @@ class Overlay {
 
         bool redraw = m_settingsChanged.exchange(false);
         if (redraw) {
-            m_settings = LoadSettings();
+            Settings settings = LoadSettings();
+            if (settings.screenSharing != m_settings.screenSharing) {
+                SetVisibility(Visibility::Hidden);
+                m_renderer = nullptr;
+                DWORD affinity = settings.screenSharing ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE;
+                if (!SetWindowDisplayAffinity(m_window, affinity)) {
+                    Wh_Log(L"Could not switch capture mode: %u", GetLastError());
+                    settings.screenSharing = m_settings.screenSharing;
+                }
+            }
+            m_settings = settings;
             m_shake.Reset();
         }
 
@@ -2398,9 +2581,9 @@ class Overlay {
         POINT cursor = known ? ci.ptScreenPos : m_cursor;
         bool moved = cursor.x != m_cursor.x || cursor.y != m_cursor.y;
 
-        bool glass = known && !m_fullscreen;
+        bool glass = showing && !m_fullscreen;
         Shape shape = Shape::Count;
-        if (glass && showing) {
+        if (glass) {
             shape = ShapeForCursor(ci.hCursor, m_settings.style);
             // Apps can swap cursors for a moment while the mouse moves.
             m_foreignTicks = shape == Shape::Count ? m_foreignTicks + 1 : 0;
@@ -2413,7 +2596,7 @@ class Overlay {
         if (glass && !lens && !m_canHide) {
             glass = false;
         }
-        if (glass && showing) {
+        if (glass && !m_uiAccessBand) {
             if (moved || now >= m_bandCheckAt) {
                 m_bandCheckAt = now + 60;
                 m_underSystem = IsUnderSystemWindow(cursor);
@@ -2422,6 +2605,7 @@ class Overlay {
         }
 
         if (m_fullscreen) {
+            UpdateScroll(now, false);
             m_shake.Reset();
             // Nothing of ours should be on the screen of a game.
             SetVisibility(Visibility::Hidden);
@@ -2442,7 +2626,7 @@ class Overlay {
             return;
         }
 
-        bool visible = glass && showing;
+        bool visible = glass;
         const float scale = TargetScale(monitor);
         if (monitor != m_measured) {
             m_measured = monitor;
@@ -2466,15 +2650,16 @@ class Overlay {
         redraw |= shake != m_motion.shake;
         m_motion.shake = shake;
 
-        if (visible || m_motion.opacity > 0) {
+        if (!m_settings.screenSharing && (visible || m_motion.opacity > 0)) {
             redraw |= m_renderer->Capture(
                 Renderer::Area(cursor, std::max(scale, m_motion.Scale())));
             Screen* screen = m_renderer->Find(monitor);
             if (!screen->complete) {
-                visible = glass = false;
+                visible = false;
             }
         }
 
+        redraw |= UpdateScroll(now, visible);
         if (visible && shape != Shape::Count) {
             m_motion.SetShape(shape);
         }
@@ -2515,6 +2700,12 @@ class Overlay {
             GlassConstants constants{};
             FillConstants(constants, m_settings, m_motion,
                           (float)std::fmod(time, 1000.0));
+            if (m_scrollDirection) {
+                int axis = std::abs(m_scrollDirection) == 2 ? 0 : 1;
+                constants.scroll[axis] = m_scrollDirection > 0 ? 1.0f : -1.0f;
+                constants.scroll[2] = (now - m_scrollStart) % 160 / 160.0f;
+                constants.scroll[3] = 1 - SmoothStep(100, 350, (float)(now - m_scrollLast));
+            }
             RECT area = Renderer::Area(cursor, constants.scale);
             RECT trail = m_trail.Fill(constants, time, m_settings.trailOpacity,
                                       m_settings.trailSeconds);
@@ -2541,16 +2732,22 @@ class Overlay {
         if (FAILED(hr)) {
             // The driver was updated or restarted, for example.
             Wh_Log(L"Drawing failed: 0x%08X", hr);
+            SetVisibility(Visibility::Hidden);
             m_renderer = nullptr;
             m_rendererRetryAt = now + 500;
             m_motion.opacity = 0;
-            glass = false;
+            return;
         }
 
-        // An app that hides the cursor, e.g. while typing, doesn't bring the
-        // normal one back, so that it doesn't flash when it's shown again.
-        SetVisibility(glass && !lens ? Visibility::GlassOnly
-                                     : Visibility::WithCursor);
+        // Keep the native pointer until the glass has faded in.
+        bool replaceCursor = visible && !lens && m_motion.opacity >= 0.5f;
+        if (!replaceCursor) {
+            SetVisibility(Visibility::WithCursor);
+        } else if (m_settings.screenSharing && m_settings.hideDuplicatePointer) {
+            SetVisibility(Visibility::GlassForCapture);
+        } else {
+            SetVisibility(Visibility::GlassOnly);
+        }
     }
 
     HANDLE m_exitEvent;
@@ -2566,6 +2763,9 @@ class Overlay {
     ULONGLONG m_rendererRetryAt = 0;
     SystemCursor m_systemCursor;
     bool m_canHide = false;
+    std::atomic<int> m_wheel{0};
+    int m_scrollDirection = 0;
+    ULONGLONG m_scrollStart = 0, m_scrollLast = 0;
     ShakeGesture m_shake;
     GlassMotion m_motion;
     Trail m_trail;
@@ -2575,6 +2775,8 @@ class Overlay {
     HMONITOR m_measured = nullptr;
     POINT m_cursor{};
     int m_foreignTicks = 0;
+    DWORD m_windowBand = 1;
+    bool m_uiAccessBand = false;
     bool m_underSystem = false;
     ULONGLONG m_bandCheckAt = 0;
     bool m_fullscreen = false;
