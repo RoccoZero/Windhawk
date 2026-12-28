@@ -3,7 +3,7 @@
 // @name            Better Cursor
 // @description     A glass cursor with shake to find, motion blur, and a screen sharing mode for recordings and calls.
 // @description:pl-PL Szklany kursor z powiększaniem po potrząśnięciu, rozmyciem ruchu i trybem nagrywania ekranu.
-// @version         1.3.0
+// @version         1.3.1
 // @author          RoccoZero, janu832
 // @github          https://github.com/RoccoZero
 // @include         windhawk-mod-uiaccess.exe
@@ -47,7 +47,7 @@ from capture so it cannot feed back into its own image.
 * Refraction, color dispersion, frosting, tint, highlights and shadow.
 * The arrow, hand, text, resize and other cursors flow into each other.
 * The glass stretches when it moves and gives way when you click.
-* Two chevrons follow the wheel direction and fade out when scrolling stops.
+* The glass stretches in the scroll direction and springs back when you stop.
 * **Motion blur** leaves an adjustable glass trail behind the cursor.
 
 ## Requirements
@@ -208,7 +208,7 @@ Blur](https://github.com/sidlikesgrapess/CursorMotionBlur) by sidlikesgrapess
 - scrollEffect: true
   $name: Animate scrolling
   $name:pl-PL: Animacja przewijania
-  $description: Show moving chevrons beside the cursor for vertical and horizontal wheel input.
+  $description: Stretch the cursor in the direction of vertical or horizontal scrolling.
 - motionBlur: true
   $name: Motion blur
   $name:pl-PL: Rozmycie w ruchu
@@ -795,7 +795,7 @@ struct alignas(16) GlassConstants {
     // Where the glass was, from now back in time: x and y in pixels from the
     // hotspot, and how much the step from here to the next one covers.
     float path[kPathMax + 1][4];
-    float scroll[4];  // Direction, phase and opacity.
+    float scroll[4];  // Inverse stretch and offset in shape coordinates.
 };
 
 static const char kShader[] = R"(
@@ -851,9 +851,14 @@ float3 Screen(float2 p) {
     return c;
 }
 
+float2 ShapePoint(float2 p) {
+    float2 q = float2(dot(g_inverse.xy, p), dot(g_inverse.zw, p));
+    return q * g_scroll.xy + g_scroll.zw;
+}
+
 // x = distance in shape units, yz = bevel.
 float3 Glass(float2 p) {
-    float2 q = float2(dot(g_inverse.xy, p), dot(g_inverse.zw, p));
+    float2 q = ShapePoint(p);
     if (max(abs(q.x), abs(q.y)) >= kExtent) {
         return float3(kSdfRange, 0.0, 0.0);
     }
@@ -1003,7 +1008,7 @@ float4 Sharp(float2 p, float bright) {
 
     // The spinning part of a busy ring.
     if (g_busy > 0.0) {
-        float2 q = float2(dot(g_inverse.xy, p), dot(g_inverse.zw, p)) - g_busyCenter;
+        float2 q = ShapePoint(p) - g_busyCenter;
         float onRing = 1.0 - smoothstep(0.10, 0.13, abs(length(q) - g_busyRadius));
         float turn = frac(atan2(q.y, q.x) / (2.0 * kPi) - g_time * 0.9);
         float3 mark = lerp(float3(1.0, 1.0, 1.0), float3(0.05, 0.07, 0.10), bright);
@@ -1017,36 +1022,12 @@ float4 Sharp(float2 p, float bright) {
     return float4(col * cover, cover + (1.0 - cover) * shadow);
 }
 
-float4 ScrollIndicator(float2 p) {
-    float2 direction = g_scroll.xy;
-    float unit = clamp(g_scale / 26.0, 0.72, 1.8);
-    float2 offset = p - float2(0.89, 0.25) * g_scale;
-    float2 q = float2(abs(dot(offset, direction.yx)), dot(offset, direction)) / unit;
-    float4 result = 0.0;
-    for (int k = 0; k < 3; ++k) {
-        float step = k + g_scroll.z;
-        float strength = saturate(min(step, 3.0 - step));
-        float2 v = q - float2(0.0, (step - 1.5) * 6.0 + 2.0);
-        float2 arm = float2(4.0, -3.5);
-        float d = length(v - arm * saturate(dot(v, arm) / dot(arm, arm)));
-        float alpha = saturate((2.05 - d) * unit + 0.5) * strength;
-        float core = saturate((1.05 - d) * unit + 0.5);
-        float3 color = lerp(float3(0.04, 0.10, 0.18), float3(0.85, 0.96, 1.0), core);
-        result += float4(color * alpha, alpha) * (1.0 - result.a);
-    }
-    return result * g_scroll.w;
-}
-
 float4 PsMain(VsOut i) : SV_Target {
     float2 p = i.pos.xy - g_origin;
     float bright = smoothstep(0.25, 0.75, i.luma);
     float4 result = Sharp(p, bright) * g_head;
     if (g_pathCount > 0.0 && result.a < 0.999) {
         result += Streak(p, i.pos.xy, bright) * (1.0 - result.a);
-    }
-    if (g_scroll.w > 0.0) {
-        float4 indicator = ScrollIndicator(p);
-        result = indicator + result * (1.0 - indicator.a);
     }
     return result * g_opacity;
 }
@@ -2524,21 +2505,33 @@ class Overlay {
         return true;
     }
 
-    bool UpdateScroll(ULONGLONG now, bool visible) {
+    bool UpdateScroll(ULONGLONG now, float dt, bool visible) {
         int wheel = m_wheel.exchange(0);
-        bool wasActive = m_scrollDirection != 0;
+        bool active = m_scrollX.x != 0 || m_scrollY.x != 0;
         if (!visible || !m_settings.scrollEffect) {
-            m_scrollDirection = 0;
-        } else if (wheel) {
-            if (wheel != m_scrollDirection) {
-                m_scrollStart = now;
-            }
-            m_scrollDirection = wheel;
-            m_scrollLast = now;
-        } else if (now - m_scrollLast >= 350) {
-            m_scrollDirection = 0;
+            m_scrollX = m_scrollY = {};
+            m_scrollTarget = {};
+            return active;
         }
-        return wasActive || m_scrollDirection != 0;
+
+        if (wheel) {
+            float stretch = wheel > 0 ? 0.42f : -0.42f;
+            m_scrollTarget = std::abs(wheel) == 2 ? V2{stretch, 0} : V2{0, stretch};
+            m_scrollUntil = now + 85;
+        } else if (now >= m_scrollUntil) {
+            m_scrollTarget = {};
+            if (m_scrollX.IsAt(0, 0.001f) && m_scrollY.IsAt(0, 0.001f)) {
+                m_scrollX = m_scrollY = {};
+                return active;
+            }
+        }
+
+        int steps = std::max(1, (int)std::ceil(dt / 0.004f));
+        for (int i = 0; i < steps; i++) {
+            m_scrollX.Step(m_scrollTarget.x, 1500, 65, dt / steps);
+            m_scrollY.Step(m_scrollTarget.y, 1500, 65, dt / steps);
+        }
+        return true;
     }
 
     void Tick() {
@@ -2605,7 +2598,7 @@ class Overlay {
         }
 
         if (m_fullscreen) {
-            UpdateScroll(now, false);
+            UpdateScroll(now, dt, false);
             m_shake.Reset();
             // Nothing of ours should be on the screen of a game.
             SetVisibility(Visibility::Hidden);
@@ -2659,7 +2652,7 @@ class Overlay {
             }
         }
 
-        redraw |= UpdateScroll(now, visible);
+        redraw |= UpdateScroll(now, dt, visible);
         if (visible && shape != Shape::Count) {
             m_motion.SetShape(shape);
         }
@@ -2700,13 +2693,17 @@ class Overlay {
             GlassConstants constants{};
             FillConstants(constants, m_settings, m_motion,
                           (float)std::fmod(time, 1000.0));
-            if (m_scrollDirection) {
-                int axis = std::abs(m_scrollDirection) == 2 ? 0 : 1;
-                constants.scroll[axis] = m_scrollDirection > 0 ? 1.0f : -1.0f;
-                constants.scroll[2] = (now - m_scrollStart) % 160 / 160.0f;
-                constants.scroll[3] = 1 - SmoothStep(100, 350, (float)(now - m_scrollLast));
+            // Stretch away from the opposite edge of the current shape.
+            float stretch[] = {m_scrollX.x, m_scrollY.x};
+            for (int i = 0; i < 2; i++) {
+                float amount = std::fabs(stretch[i]);
+                float inverse = 1 / (1 + amount);
+                constants.scroll[i] = inverse;
+                constants.scroll[i + 2] =
+                    (constants.center[i] * amount - stretch[i] * 0.45f) * inverse;
             }
-            RECT area = Renderer::Area(cursor, constants.scale);
+            float extent = 1 + std::max(std::fabs(m_scrollX.x), std::fabs(m_scrollY.x));
+            RECT area = Renderer::Area(cursor, constants.scale * extent);
             RECT trail = m_trail.Fill(constants, time, m_settings.trailOpacity,
                                       m_settings.trailSeconds);
             area.left += trail.left;
@@ -2764,8 +2761,9 @@ class Overlay {
     SystemCursor m_systemCursor;
     bool m_canHide = false;
     std::atomic<int> m_wheel{0};
-    int m_scrollDirection = 0;
-    ULONGLONG m_scrollStart = 0, m_scrollLast = 0;
+    Spring m_scrollX, m_scrollY;
+    V2 m_scrollTarget{};
+    ULONGLONG m_scrollUntil = 0;
     ShakeGesture m_shake;
     GlassMotion m_motion;
     Trail m_trail;

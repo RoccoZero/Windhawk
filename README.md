@@ -18,7 +18,8 @@ animation in full-display captures. Turn it off for live refraction.
 If Discord adds a second arrow, enable **Hide duplicate pointer**. This
 temporarily changes system cursor images for the entire desktop while the
 glass is visible. Restart the mod if Windows fails to restore them after a crash.
-**Animate scrolling** shows the direction of horizontal and vertical scrolling.
+**Animate scrolling** stretches the glass in the wheel direction and lets it
+spring back when scrolling stops.
 
 Disable the previous Glass Cursor fork, the original Refractive
 Glass Cursor and standalone Shake to Find Cursor before enabling this mod.
