@@ -6,8 +6,19 @@ with the corresponding `.wh.cpp` file, then compile and enable the mod.
 
 | Mod | Source |
 | --- | --- |
+| Glass Cursor — Shake to Find | [glass-cursor-shake-to-find.wh.cpp](src/glass-cursor-shake-to-find.wh.cpp) |
 | Quick Accent | [quick-accent.wh.cpp](src/quick-accent.wh.cpp) |
 | Remember Apps in Tray | [remember-apps-in-tray.wh.cpp](src/remember-apps-in-tray.wh.cpp) |
+
+## Glass Cursor — Shake to Find
+
+Shake the mouse back and forth to enlarge the glass cursor. Keep shaking to
+grow it further, then stop to let it shrink. Disable the original Refractive
+Glass Cursor and standalone Shake to Find Cursor before enabling this mod.
+
+Based on [Refractive Glass Cursor](https://windhawk.net/mods/refractive-glass-cursor)
+by janu832, with gesture settings inspired by [Shake to Find Cursor](https://windhawk.net/mods/shake-to-find-cursor)
+by Darius Varnelis.
 
 ## Quick Accent demo
 
