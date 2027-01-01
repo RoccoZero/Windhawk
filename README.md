@@ -30,12 +30,13 @@ and adjust the growth and return durations independently.
 | Pulse | Changes size in two beats. |
 | Droplets | Five glass beads break away and merge back into the pointer. |
 | Ripple | Two glass rings spread outward and fold back into the pointer. |
+| Elastic In Out | Winds up and springs past the target on both growth and return. |
 
 Use **Motion Blur** to adjust the trail behind the moving cursor.
 
-Better Cursor keeps the glass pointer visible while you type in supported
-editors, including Chromium and Electron apps. The Windows setting for
-hiding the pointer while typing stays unchanged.
+When an editor hides the pointer while you type, Better Cursor hides the
+glass too. It filters brief flashes between keystrokes and brings the glass
+back when you move the mouse. The Windows pointer setting stays unchanged.
 
 With **Screen sharing mode** and **Live refraction while sharing** enabled,
 Windows Graphics Capture excludes the cursor from the mod's own session. Other
