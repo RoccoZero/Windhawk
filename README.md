@@ -17,9 +17,10 @@ with the corresponding `.wh.cpp` file, then compile and enable the mod.
 Better Cursor adapts Refractive Glass Cursor for presentations. Share the
 entire display so viewers can see the glass bend text as you point at it.
 Shake the mouse back and forth to enlarge the glass cursor. Keep shaking to
-grow it further. When you stop, the glass springs back to its normal size.
-Adjust the gesture and animation timing in **Shake to Find Cursor**. Use
-**Motion Blur** to adjust the trail behind the moving cursor.
+grow it further. In **Shake to Find Cursor**, set **Shake animation** to
+**Spring** for a soft bounce or **Magnetic** for a smooth stop. Adjust the
+growth and return durations independently. Use **Motion Blur** to adjust
+the trail behind the moving cursor.
 
 With **Screen sharing mode** and **Live refraction while sharing** enabled,
 Windows Graphics Capture excludes the cursor from the mod's own session. Other
