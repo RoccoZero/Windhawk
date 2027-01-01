@@ -24,7 +24,7 @@ and adjust the growth and return durations independently.
 | --- | --- |
 | Spring | Bounces gently as the cursor grows and returns. |
 | Magnetic | Pulls quickly toward the new size and stops without bouncing. |
-| Glide | Starts slowly, speeds up and eases to a stop. |
+| Glide (default) | Starts slowly, speeds up and eases to a stop. |
 | Jelly | Stretches and squashes like a drop of liquid. |
 | Twist | Pivots around the click point and turns back as it shrinks. |
 | Pulse | Changes size in two beats. |

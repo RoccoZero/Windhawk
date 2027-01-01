@@ -3,7 +3,7 @@
 // @name            Better Cursor
 // @description     A refractive glass cursor for screen sharing and recording. Shake to enlarge it, scroll to stretch it, and keep the effects visible to viewers.
 // @description:pl-PL Szklany kursor z powiększaniem po potrząśnięciu, rozmyciem ruchu i trybem nagrywania ekranu.
-// @version         1.7.6
+// @version         1.7.7
 // @author          RoccoZero
 // @github          https://github.com/RoccoZero
 // @include         windhawk-mod-uiaccess.exe
@@ -32,7 +32,7 @@ growth and return.
 
 * **Spring** bounces gently. **Magnetic** pulls straight to the target size.
 * **Elastic In Out** winds up, springs past the target and settles in both directions.
-* **Glide** eases in and out. **Pulse** changes size in two beats.
+* **Glide** (default) eases in and out. **Pulse** changes size in two beats.
 * **Jelly** stretches and squashes. **Twist** pivots around the click point.
 * **Droplets** releases five glass beads that merge back into the cursor.
 * **Ripple** sends two glass rings outward and draws them back in.
@@ -296,7 +296,7 @@ pointer never disappears:
     - enabled: true
       $name: Enlarge the cursor when you shake the mouse
       $name:pl-PL: Powiększ kursor po potrząśnięciu myszą
-    - animation: spring
+    - animation: glide
       $name: Shake animation
       $name:pl-PL: Animacja potrząśnięcia
       $description: Choose how the cursor grows and returns. Adjust both durations below.
@@ -552,15 +552,15 @@ static Settings LoadSettings() {
     s.hideSpeed = (float)std::clamp(Wh_GetIntSetting(L"motionBlur.hideSpeed"), 20, 300);
     s.shakeToFind = Wh_GetIntSetting(L"shakeToFind.enabled") != 0;
     auto animation = WindhawkUtils::StringSetting::make(L"shakeToFind.animation");
-    s.shakeAnimation = wcscmp(animation, L"magnetic") == 0   ? ShakeAnimation::Magnetic
-                       : wcscmp(animation, L"glide") == 0    ? ShakeAnimation::Glide
+    s.shakeAnimation = wcscmp(animation, L"spring") == 0     ? ShakeAnimation::Spring
+                       : wcscmp(animation, L"magnetic") == 0 ? ShakeAnimation::Magnetic
                        : wcscmp(animation, L"jelly") == 0    ? ShakeAnimation::Jelly
                        : wcscmp(animation, L"twist") == 0    ? ShakeAnimation::Twist
                        : wcscmp(animation, L"pulse") == 0    ? ShakeAnimation::Pulse
                        : wcscmp(animation, L"droplets") == 0 ? ShakeAnimation::Droplets
                        : wcscmp(animation, L"ripple") == 0   ? ShakeAnimation::Ripple
                        : wcscmp(animation, L"elastic") == 0  ? ShakeAnimation::Elastic
-                                                             : ShakeAnimation::Spring;
+                                                             : ShakeAnimation::Glide;
     s.shakeScale = GetPercent(L"shakeToFind.scalePercent", 100, 1000);
     s.keepGrowing = GetPercent(L"shakeToFind.keepGrowing", 0, 500);
     s.sizeLimit = (float)std::clamp(Wh_GetIntSetting(L"shakeToFind.sizeLimit"), 0, 640);
