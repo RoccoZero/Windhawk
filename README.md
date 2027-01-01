@@ -12,21 +12,40 @@ with the corresponding `.wh.cpp` file, then compile and enable the mod.
 
 ## Better Cursor
 
+![Better Cursor refracting text and growing with Shake](docs/better-cursor/better-cursor-demo.gif)
+
 Shake the mouse back and forth to enlarge the glass cursor. Keep shaking to
-grow it further, then stop to let it shrink. Screen sharing mode includes the glass and shake
-animation in full-display captures. Turn it off for live refraction.
-If Discord adds a second arrow, enable **Hide duplicate pointer**. This
-temporarily changes system cursor images for the entire desktop while the
-glass is visible. Restart the mod if Windows fails to restore them after a crash.
+grow it further, then stop to let it shrink. Share the entire display to include
+the cursor and its animations in recordings.
+
+With **Screen sharing mode** and **Live refraction while sharing** enabled,
+Windows Graphics Capture excludes the cursor from the mod's own session. Other
+recorders can see the original glass effect. This requires an updated Windows 11
+build with [per-session window exclusion](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.idisplaygraphicscapturesession.setwindowexclusionlist).
+Disable **Live refraction while sharing** for translucent glass without desktop
+capture. This is also the fallback on unsupported systems.
+
+Turn off **Screen sharing mode** to use Desktop Duplication and exclude the
+glass from recordings.
+
+**Hide duplicate pointer** is on by default in screen sharing mode. It
+temporarily makes standard system cursors transparent across the desktop
+while the glass is visible. This prevents a second arrow in apps such as
+Discord. Turn it off when sharing only an application window. If a crash
+leaves the pointer invisible, restart the mod or reapply your cursor scheme.
+
 **Animate scrolling** stretches the glass in the wheel direction and lets it
 spring back when scrolling stops.
 
 Disable the previous Glass Cursor fork, the original Refractive
 Glass Cursor and standalone Shake to Find Cursor before enabling this mod.
 
-Based on [Refractive Glass Cursor](https://windhawk.net/mods/refractive-glass-cursor)
-by janu832, with gesture settings inspired by [Shake to Find Cursor](https://windhawk.net/mods/shake-to-find-cursor)
-by Darius Varnelis.
+### Contributors and credits
+
+* [RoccoZero](https://github.com/RoccoZero) maintains Better Cursor.
+* [janu832](https://github.com/janu832) created [Refractive Glass Cursor](https://windhawk.net/mods/refractive-glass-cursor), the basis for the glass renderer.
+* [Darius Varnelis](https://github.com/Darius-Varnelis) created [Shake to Find Cursor](https://windhawk.net/mods/shake-to-find-cursor), which inspired the gesture and settings.
+* [sidlikesgrapess](https://github.com/sidlikesgrapess) created [Pointer Afterimage Motion Blur](https://github.com/sidlikesgrapess/CursorMotionBlur), the basis for the trail.
 
 ## Quick Accent demo
 
