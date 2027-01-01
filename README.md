@@ -28,8 +28,14 @@ and adjust the growth and return durations independently.
 | Jelly | Stretches and squashes like a drop of liquid. |
 | Twist | Pivots around the click point and turns back as it shrinks. |
 | Pulse | Changes size in two beats. |
+| Droplets | Five glass beads break away and merge back into the pointer. |
+| Ripple | Two glass rings spread outward and fold back into the pointer. |
 
 Use **Motion Blur** to adjust the trail behind the moving cursor.
+
+Better Cursor keeps the glass pointer visible while you type in supported
+editors, including Chromium and Electron apps. The Windows setting for
+hiding the pointer while typing stays unchanged.
 
 With **Screen sharing mode** and **Live refraction while sharing** enabled,
 Windows Graphics Capture excludes the cursor from the mod's own session. Other

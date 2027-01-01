@@ -3,7 +3,7 @@
 // @name            Better Cursor
 // @description     A refractive glass cursor for screen sharing and recording. Shake to enlarge it, scroll to stretch it, and keep the effects visible to viewers.
 // @description:pl-PL Szklany kursor z powiększaniem po potrząśnięciu, rozmyciem ruchu i trybem nagrywania ekranu.
-// @version         1.7.4
+// @version         1.7.5
 // @author          RoccoZero
 // @github          https://github.com/RoccoZero
 // @include         windhawk-mod-uiaccess.exe
@@ -33,6 +33,8 @@ growth and return.
 * **Spring** bounces gently. **Magnetic** pulls straight to the target size.
 * **Glide** eases in and out. **Pulse** changes size in two beats.
 * **Jelly** stretches and squashes. **Twist** pivots around the click point.
+* **Droplets** releases five glass beads that merge back into the cursor.
+* **Ripple** sends two glass rings outward and draws them back in.
 
 Disable standalone Shake to Find Cursor and other cursor overlays first.
 If rendering stalls, the normal cursor returns until frames resume.
@@ -70,6 +72,7 @@ This excludes the glass from recordings.
   around the normal cursor.
 * Refraction, color dispersion, frosting, tint, highlights and shadow.
 * The arrow, hand, text, resize and other cursors flow into each other.
+* The glass stays visible while you type in supported editors, including Chromium and Electron apps.
 * The glass stretches when it moves and gives way when you click.
 * Middle-click autoscroll uses a glass capsule in apps with centered scroll cursors.
 * The glass stretches in the scroll direction and springs back when you stop.
@@ -304,6 +307,8 @@ pointer never disappears:
         - jelly: Jelly
         - twist: Twist
         - pulse: Pulse
+        - droplets: Droplets
+        - ripple: Ripple
       $options:pl-PL:
         - spring: Sprężyna
         - magnetic: Magnes
@@ -311,6 +316,8 @@ pointer never disappears:
         - jelly: Galaretka
         - twist: Obrót
         - pulse: Pulsowanie
+        - droplets: Krople
+        - ripple: Kręgi na wodzie
       #! $showIf: {enabled: true}
     - scalePercent: 400
       $name: Enlarged size (%)
@@ -470,7 +477,7 @@ using Microsoft::WRL::ComPtr;
 // Settings
 
 enum class Style { Arrow, Classic, Drop, Lens };
-enum class ShakeAnimation { Spring, Magnetic, Glide, Jelly, Twist, Pulse };
+enum class ShakeAnimation { Spring, Magnetic, Glide, Jelly, Twist, Pulse, Droplets, Ripple };
 
 struct Settings {
     bool screenSharing;
@@ -542,12 +549,14 @@ static Settings LoadSettings() {
     s.hideSpeed = (float)std::clamp(Wh_GetIntSetting(L"motionBlur.hideSpeed"), 20, 300);
     s.shakeToFind = Wh_GetIntSetting(L"shakeToFind.enabled") != 0;
     auto animation = WindhawkUtils::StringSetting::make(L"shakeToFind.animation");
-    s.shakeAnimation = wcscmp(animation, L"magnetic") == 0 ? ShakeAnimation::Magnetic
-                       : wcscmp(animation, L"glide") == 0  ? ShakeAnimation::Glide
-                       : wcscmp(animation, L"jelly") == 0  ? ShakeAnimation::Jelly
-                       : wcscmp(animation, L"twist") == 0  ? ShakeAnimation::Twist
-                       : wcscmp(animation, L"pulse") == 0  ? ShakeAnimation::Pulse
-                                                            : ShakeAnimation::Spring;
+    s.shakeAnimation = wcscmp(animation, L"magnetic") == 0   ? ShakeAnimation::Magnetic
+                       : wcscmp(animation, L"glide") == 0    ? ShakeAnimation::Glide
+                       : wcscmp(animation, L"jelly") == 0    ? ShakeAnimation::Jelly
+                       : wcscmp(animation, L"twist") == 0    ? ShakeAnimation::Twist
+                       : wcscmp(animation, L"pulse") == 0    ? ShakeAnimation::Pulse
+                       : wcscmp(animation, L"droplets") == 0 ? ShakeAnimation::Droplets
+                       : wcscmp(animation, L"ripple") == 0   ? ShakeAnimation::Ripple
+                                                             : ShakeAnimation::Spring;
     s.shakeScale = GetPercent(L"shakeToFind.scalePercent", 100, 1000);
     s.keepGrowing = GetPercent(L"shakeToFind.keepGrowing", 0, 500);
     s.sizeLimit = (float)std::clamp(Wh_GetIntSetting(L"shakeToFind.sizeLimit"), 0, 640);
@@ -945,6 +954,7 @@ struct alignas(16) GlassConstants {
     float scroll[4];  // Inverse stretch and offset in shape coordinates.
     float autoScroll[4];  // Opacity, horizontal blend, up/left, down/right.
     float rotation[4];    // Rotate bevel normals into screen space.
+    float water[4];       // Droplet spread, vertical offset, wave radius, intensity.
 };
 
 static const char kShader[] = R"(
@@ -981,6 +991,7 @@ cbuffer Constants : register(b0) {
     float4 g_scroll;
     float4 g_autoScroll;
     float4 g_rotation;
+    float4 g_water;
 };
 
 Texture2D g_screen : register(t0);
@@ -1165,9 +1176,50 @@ float Chevron(float2 p) {
     return length(v - arm * saturate(dot(v, arm) / dot(arm, arm)));
 }
 
+// Merge the nearest water surface with the cursor. The soft join makes
+// a thin neck as a bead breaks free. Keep this out of the motion blur loop.
+float3 Water(float3 s, float2 p) {
+    float2 q = p / g_scale - min(g_center, 0.43);
+    float distance;
+    float2 normal;
+    if (g_water.x > 0.0) {
+        static const float3 drops[5] = {
+            float3(-0.56,  0.28, 0.140), float3(-0.78,  0.08, 0.064),
+            float3( 0.28, -0.61, 0.105), float3( 0.51, -0.65, 0.052),
+            float3( 0.46,  0.43, 0.086)
+        };
+        distance = 2.0;
+        normal = 0.0;
+        [unroll] for (int i = 0; i < 5; ++i) {
+            float2 v = q - drops[i].xy * g_water.x;
+            v.y -= g_water.y * (1.0 - drops[i].y);
+            float r = drops[i].z * g_water.w;
+            float d = length(v) - r;
+            if (d < distance) {
+                distance = d;
+                normal = v / max(r, 0.001);
+            }
+        }
+    } else {
+        float radius = length(q);
+        bool outer = radius > 0.75 * g_water.z;
+        float wave = radius - (outer ? 0.84 : 0.66) * g_water.z;
+        float width = (outer ? 0.014 : 0.028) * g_water.w;
+        distance = abs(wave) - width;
+        normal = q * (wave / max(radius * width, 0.0001));
+    }
+    float k = 0.065 * g_water.w;
+    float h = saturate(0.5 + 0.5 * (s.x - distance) / max(k, 0.001));
+    normal /= max(1.0, length(normal));
+    return float3(lerp(s.x, distance, h) - k * h * (1.0 - h), lerp(s.yz, normal, h));
+}
+
 // The sharp glass and its shadow.
 float4 Sharp(float2 p, float bright) {
     float3 s = Glass(p);
+    [branch] if (g_water.w > 0.0) {
+        s = Water(s, p);
+    }
     float edge = -s.x * g_scale;  // Pixels inside the glass.
     float cover = saturate(edge + 0.5);
 
@@ -2141,6 +2193,7 @@ struct ShakePose {
     float scale = 1;
     float stretch = 0;
     float angle = 0;
+    float effect = 0;
 
     bool operator==(const ShakePose&) const = default;
 };
@@ -2220,11 +2273,19 @@ class ShakeGesture {
         return std::min(maxFactor, s.shakeScale * (1 + extra));
     }
 
+    static ShakePose AtSize(ShakeAnimation animation, float scale) {
+        ShakePose pose{scale};
+        if (animation == ShakeAnimation::Droplets || animation == ShakeAnimation::Ripple) {
+            pose.effect = std::clamp((scale - 1) * 4, 0.0f, 1.0f);
+        }
+        return pose;
+    }
+
     ShakePose UpdateTimed(const Settings& s, ULONGLONG now, ULONGLONG end,
                           bool shaking, float maxFactor) {
         if (m_last && now > end) {
-            ShakePose pose = Animate(s.shakeAnimation, {Target(s, maxFactor)}, 1,
-                                     now - end, s.shrinkDuration);
+            ShakePose peak = AtSize(s.shakeAnimation, Target(s, maxFactor));
+            ShakePose pose = Animate(s.shakeAnimation, peak, 1, now - end, s.shrinkDuration);
             if (!shaking) {
                 if (now - end >= (ULONGLONG)s.shrinkDuration) {
                     m_last = 0;
@@ -2248,14 +2309,20 @@ class ShakeGesture {
 
     static ShakePose Animate(ShakeAnimation animation, ShakePose from, float target,
                              ULONGLONG elapsed, int duration) {
+        ShakePose to = AtSize(animation, target);
         if (elapsed >= (ULONGLONG)duration) {
-            return {target};
+            return to;
         }
 
         float t = (float)elapsed / duration;
         float progress = SmoothStep(0, 1, t);
         float stretch = 0, angle = 0;
-        if (animation == ShakeAnimation::Pulse) {
+        float effect = std::lerp(from.effect, to.effect, progress);
+        if (animation == ShakeAnimation::Droplets || animation == ShakeAnimation::Ripple) {
+            // Leave room for the water to travel at nearly full cursor size.
+            progress = target > from.scale ? 1 - (1 - progress) * (1 - progress)
+                                           : progress * progress;
+        } else if (animation == ShakeAnimation::Pulse) {
             // Two beats, each with a soft stop, inside the chosen size limit.
             progress = 0.90f * SmoothStep(0, 0.31f, t) -
                        0.35f * SmoothStep(0.31f, 0.56f, t) +
@@ -2272,7 +2339,7 @@ class ShakeGesture {
         }
         return {std::lerp(from.scale, target, progress),
                 from.stretch * (1 - progress) + stretch,
-                from.angle * (1 - progress) + angle};
+                from.angle * (1 - progress) + angle, effect};
     }
 
     void Advance(float target, ULONGLONG elapsed, int duration, float maxFactor, bool magnetic) {
@@ -2441,6 +2508,16 @@ static void FillConstants(GlassConstants& c,
     c.morph = t;
     c.center[0] = center.x;
     c.center[1] = center.y;
+    float effect = motion.shake.effect;
+    if (effect > 0) {
+        if (s.shakeAnimation == ShakeAnimation::Droplets) {
+            c.water[0] = effect * (1 + 1.45f * (1 - effect));
+            c.water[1] = -0.64f * effect * (1 - effect);
+        } else {
+            c.water[2] = effect;
+        }
+        c.water[3] = SmoothStep(0, 0.55f, effect);
+    }
     c.busyCenter[0] = ring.busyCenter.x;
     c.busyCenter[1] = ring.busyCenter.y;
     c.busyRadius = ring.busyRadius;
@@ -2958,6 +3035,73 @@ class Renderer {
     bool m_contentSet = false;
 };
 
+// Some editors hide the native pointer until the mouse moves. Keep the last
+// glass shape in that field without changing Windows' hide-while-typing option.
+class TypingCursor {
+   public:
+    void Reset(HWND window = nullptr) {
+        m_window = window;
+        m_focus = nullptr;
+        m_releaseAt = 0;
+    }
+
+    bool Keep(Shape shape, bool moved, DWORD mouseTime, ULONGLONG now) {
+        if (!m_window) {
+            return false;
+        }
+        GUITHREADINFO gui{sizeof(gui)};
+        if (!GetGUIThreadInfo(0, &gui) || gui.hwndActive != m_window ||
+            !gui.hwndFocus || gui.hwndCapture || (gui.flags & (GUI_INMENUMODE | GUI_INMOVESIZE))) {
+            return false;
+        }
+        if (m_focus) {
+            if (m_focus != gui.hwndFocus) {
+                return false;
+            }
+            if (!m_releaseAt) {
+                if (!moved && mouseTime == m_mouseTime) {
+                    return true;
+                }
+                // Give the app time to restore its cursor after raw input.
+                m_releaseAt = now + 50;
+            }
+        }
+
+        // A mouse move and a keystroke can arrive between the same two frames.
+        // Compare input times only, including when the tick counter wraps.
+        LASTINPUTINFO input{sizeof(input)};
+        if (!GetLastInputInfo(&input)) {
+            return false;
+        }
+        DWORD tick = GetTickCount();
+        DWORD age = tick - input.dwTime;
+        bool mouseLast = mouseTime ? tick - mouseTime <= age : moved;
+        if (age > 250 || mouseLast) {
+            return m_focus && now < m_releaseAt;
+        }
+        if (!m_focus && !gui.hwndCaret && shape != Shape::IBeam) {
+            // Chromium and Electron draw their own caret, even with the
+            // pointer resting outside the editor.
+            WCHAR name[64]{};
+            constexpr WCHAR prefix[] = L"Chrome_WidgetWin_";
+            GetClassNameW(gui.hwndFocus, name, ARRAYSIZE(name));
+            if (wcsncmp(name, prefix, ARRAYSIZE(prefix) - 1) != 0) {
+                return false;
+            }
+        }
+        m_focus = gui.hwndFocus;
+        m_mouseTime = mouseTime;
+        m_releaseAt = 0;
+        return true;
+    }
+
+   private:
+    HWND m_window = nullptr;
+    HWND m_focus = nullptr;
+    DWORD m_mouseTime = 0;
+    ULONGLONG m_releaseAt = 0;
+};
+
 class Overlay {
    public:
     Overlay(HANDLE exitEvent, std::atomic<bool>& settingsChanged)
@@ -3126,6 +3270,9 @@ class Overlay {
                                             &size, sizeof(RAWINPUTHEADER)) == sizeof(input) &&
                     input.header.dwType == RIM_TYPEMOUSE) {
                     const auto& mouse = input.data.mouse;
+                    if (mouse.lLastX || mouse.lLastY || mouse.usButtonFlags) {
+                        self->m_mouseTime = (DWORD)GetMessageTime();
+                    }
                     if (mouse.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN) {
                         self->m_middleClick = GetTickCount64();
                     }
@@ -3413,6 +3560,7 @@ class Overlay {
             }
             m_settings = settings;
             m_shake.Reset();
+            m_typing.Reset();
         }
 
         ULONGLONG now = GetTickCount64();
@@ -3421,7 +3569,7 @@ class Overlay {
             m_fullscreen = m_settings.pauseInFullscreen && IsFullscreen();
         }
 
-        // Not there on a secure desktop, and while an app hides the cursor.
+        // Never retain a pointer on a secure desktop or during touch input.
         CURSORINFO ci{sizeof(ci)};
         bool known = GetCursorInfo(&ci);
         bool showing = known && (ci.flags & CURSOR_SHOWING) &&
@@ -3440,6 +3588,10 @@ class Overlay {
                 (m_foreignTicks == 1 && m_motion.opacity == 0)) {
                 glass = false;
             }
+        } else if (known && !m_fullscreen && !(ci.flags & CURSOR_SUPPRESSED) &&
+                   m_motion.opacity > 0 && m_typing.Keep(m_motion.to, moved, m_mouseTime, now)) {
+            shape = m_motion.to;
+            glass = true;
         }
         const bool lens = m_settings.style == Style::Lens;
         if (glass && !lens && !m_canHide) {
@@ -3451,6 +3603,12 @@ class Overlay {
                 m_underSystem = IsUnderSystemWindow(cursor);
             }
             glass = !m_underSystem;
+        }
+        if (showing || !glass) {
+            bool canKeep = shape == Shape::Arrow || shape == Shape::Classic || shape == Shape::IBeam ||
+                           shape == Shape::Hand || shape == Shape::Drop || shape == Shape::DropHand ||
+                           shape == Shape::Lens;
+            m_typing.Reset(glass && canKeep ? GetForegroundWindow() : nullptr);
         }
 
         if (m_fullscreen) {
@@ -3640,6 +3798,8 @@ class Overlay {
     ULONGLONG m_rendererRetryAt = 0;
     SystemCursor m_systemCursor;
     bool m_canHide = false;
+    TypingCursor m_typing;
+    std::atomic<DWORD> m_mouseTime{0};
     std::atomic<ULONGLONG> m_middleClick{0};
     HWND m_autoScrollWindow = nullptr;
     POINT m_autoScrollOrigin{};
