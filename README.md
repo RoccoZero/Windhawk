@@ -17,7 +17,9 @@ with the corresponding `.wh.cpp` file, then compile and enable the mod.
 Better Cursor adapts Refractive Glass Cursor for presentations. Share the
 entire display so viewers can see the glass bend text as you point at it.
 Shake the mouse back and forth to enlarge the glass cursor. Keep shaking to
-grow it further, then stop to let it shrink.
+grow it further. When you stop, the glass springs back to its normal size.
+Adjust the gesture and animation timing in **Shake to Find Cursor**. Use
+**Motion Blur** to adjust the trail behind the moving cursor.
 
 With **Screen sharing mode** and **Live refraction while sharing** enabled,
 Windows Graphics Capture excludes the cursor from the mod's own session. Other
@@ -29,16 +31,15 @@ capture. This is also the fallback on unsupported systems.
 Turn off **Screen sharing mode** to use Desktop Duplication and exclude the
 glass from recordings.
 
-**Hide duplicate pointer** is off by default. If viewers see a second arrow,
-turn off cursor capture in the recorder first. Enable this option only if
-your app cannot hide its own pointer and you are sharing the entire display.
+**Hide duplicate pointer** is on by default in screen sharing mode to
+prevent a second arrow in recordings. Turn it off if your recorder already
+hides the pointer or you use a custom cursor theme.
 
 This option temporarily makes standard cursors transparent across the
 desktop. When the glass disappears, Windows reloads your saved pointer
 scheme. This can undo changes made by cursor theme mods such as Mouse Cursor
-Themes. Leave the option off if you use one. If a crash leaves the pointer
-invisible, restart Better Cursor or reapply the pointer scheme in Windows
-Mouse Properties.
+Themes. If a crash leaves the pointer invisible, restart Better Cursor or
+reapply the pointer scheme in Windows Mouse Properties.
 
 **Animate scrolling** stretches the glass in the wheel direction and lets it
 spring back when scrolling stops.
