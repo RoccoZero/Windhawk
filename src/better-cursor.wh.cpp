@@ -3,7 +3,7 @@
 // @name            Better Cursor
 // @description     A refractive glass cursor for screen sharing and recording. Shake to enlarge it, scroll to stretch it, and keep the effects visible to viewers.
 // @description:pl-PL Szklany kursor z powiększaniem po potrząśnięciu, rozmyciem ruchu i trybem nagrywania ekranu.
-// @version         1.7.3
+// @version         1.7.4
 // @author          RoccoZero
 // @github          https://github.com/RoccoZero
 // @include         windhawk-mod-uiaccess.exe
@@ -26,9 +26,13 @@ glass as it bends text, grows when you shake the mouse and stretches as
 you scroll.
 
 Shake the mouse back and forth to enlarge the glass to 4x by default.
-Keep shaking to grow it further. In **Shake to Find Cursor**, choose
-**Spring** for a soft bounce or **Magnetic** for a smooth stop at each size.
-In Lens mode only the lens grows.
+Keep shaking to grow it further. In Lens mode only the lens grows.
+Under **Shake to Find Cursor**, choose a **Shake animation** for both
+growth and return.
+
+* **Spring** bounces gently. **Magnetic** pulls straight to the target size.
+* **Glide** eases in and out. **Pulse** changes size in two beats.
+* **Jelly** stretches and squashes. **Twist** pivots around the click point.
 
 Disable standalone Shake to Find Cursor and other cursor overlays first.
 If rendering stalls, the normal cursor returns until frames resume.
@@ -291,14 +295,22 @@ pointer never disappears:
     - animation: spring
       $name: Shake animation
       $name:pl-PL: Animacja potrząśnięcia
-      $description: Spring bounces as the cursor grows and returns. Magnetic pulls it smoothly to each size without bouncing.
-      $description:pl-PL: Sprężyna lekko odbija kursor przy zmianie rozmiaru. Magnes płynnie przyciąga go do docelowego rozmiaru bez odbicia.
+      $description: Choose how the cursor grows and returns. Adjust both durations below.
+      $description:pl-PL: Wybierz sposób powiększania i zmniejszania kursora. Poniżej możesz ustawić czas obu animacji.
       $options:
         - spring: Spring
         - magnetic: Magnetic
+        - glide: Glide
+        - jelly: Jelly
+        - twist: Twist
+        - pulse: Pulse
       $options:pl-PL:
         - spring: Sprężyna
         - magnetic: Magnes
+        - glide: Płynna zmiana
+        - jelly: Galaretka
+        - twist: Obrót
+        - pulse: Pulsowanie
       #! $showIf: {enabled: true}
     - scalePercent: 400
       $name: Enlarged size (%)
@@ -458,6 +470,7 @@ using Microsoft::WRL::ComPtr;
 // Settings
 
 enum class Style { Arrow, Classic, Drop, Lens };
+enum class ShakeAnimation { Spring, Magnetic, Glide, Jelly, Twist, Pulse };
 
 struct Settings {
     bool screenSharing;
@@ -485,7 +498,7 @@ struct Settings {
     bool hideWhenFast;
     float hideSpeed;  // cm/s
     bool shakeToFind;
-    bool magneticShake;
+    ShakeAnimation shakeAnimation;
     float shakeScale, keepGrowing, sizeLimit, shakeRatio;
     int shakeDistance, shakeWindow, holdTime, growDuration, shrinkDuration;
     bool pauseInFullscreen;
@@ -529,7 +542,12 @@ static Settings LoadSettings() {
     s.hideSpeed = (float)std::clamp(Wh_GetIntSetting(L"motionBlur.hideSpeed"), 20, 300);
     s.shakeToFind = Wh_GetIntSetting(L"shakeToFind.enabled") != 0;
     auto animation = WindhawkUtils::StringSetting::make(L"shakeToFind.animation");
-    s.magneticShake = wcscmp(animation, L"magnetic") == 0;
+    s.shakeAnimation = wcscmp(animation, L"magnetic") == 0 ? ShakeAnimation::Magnetic
+                       : wcscmp(animation, L"glide") == 0  ? ShakeAnimation::Glide
+                       : wcscmp(animation, L"jelly") == 0  ? ShakeAnimation::Jelly
+                       : wcscmp(animation, L"twist") == 0  ? ShakeAnimation::Twist
+                       : wcscmp(animation, L"pulse") == 0  ? ShakeAnimation::Pulse
+                                                            : ShakeAnimation::Spring;
     s.shakeScale = GetPercent(L"shakeToFind.scalePercent", 100, 1000);
     s.keepGrowing = GetPercent(L"shakeToFind.keepGrowing", 0, 500);
     s.sizeLimit = (float)std::clamp(Wh_GetIntSetting(L"shakeToFind.sizeLimit"), 0, 640);
@@ -926,6 +944,7 @@ struct alignas(16) GlassConstants {
     float shapeBounds[4];
     float scroll[4];  // Inverse stretch and offset in shape coordinates.
     float autoScroll[4];  // Opacity, horizontal blend, up/left, down/right.
+    float rotation[4];    // Rotate bevel normals into screen space.
 };
 
 static const char kShader[] = R"(
@@ -961,6 +980,7 @@ cbuffer Constants : register(b0) {
     float4 g_shapeBounds;
     float4 g_scroll;
     float4 g_autoScroll;
+    float4 g_rotation;
 };
 
 Texture2D g_screen : register(t0);
@@ -999,6 +1019,9 @@ float3 Glass(float2 p) {
     float3 s = g_shapeTo.SampleLevel(g_sampler, uv, 0).xyz;
     if (g_morph < 1.0) {
         s = lerp(g_shapeFrom.SampleLevel(g_sampler, uv, 0).xyz, s, g_morph);
+    }
+    [branch] if (g_rotation.y != 0.0) {
+        s.yz = float2(dot(g_rotation.xy, s.yz), dot(g_rotation.zw, s.yz));
     }
     return float3(s.x * kSdfRange, s.yz);
 }
@@ -2114,15 +2137,24 @@ static float SmoothStep(float lo, float hi, float x) {
     return t * t * (3 - 2 * t);
 }
 
+struct ShakePose {
+    float scale = 1;
+    float stretch = 0;
+    float angle = 0;
+
+    bool operator==(const ShakePose&) const = default;
+};
+
 class ShakeGesture {
    public:
     void Reset() {
         m_samples.clear();
         m_start = m_last = m_frame = 0;
         m_zoom = {1, 0};
+        m_initial = {};
     }
 
-    float Update(POINT p, ULONGLONG now, const Settings& s, float size) {
+    ShakePose Update(POINT p, ULONGLONG now, const Settings& s, float size) {
         while (!m_samples.empty() && now - m_samples.front().time > (ULONGLONG)s.shakeWindow) {
             m_samples.pop_front();
         }
@@ -2133,12 +2165,16 @@ class ShakeGesture {
             shaking = Matches(s);
         }
         if (!m_last && !shaking) {
-            return 1;
+            return {};
         }
 
         float limit = s.sizeLimit > 0 ? s.sizeLimit : 640.0f;
         float maxFactor = std::max(1.0f, limit / size);
         ULONGLONG end = std::max(m_last + s.holdTime, m_start + s.growDuration);
+        bool magnetic = s.shakeAnimation == ShakeAnimation::Magnetic;
+        if (!magnetic && s.shakeAnimation != ShakeAnimation::Spring) {
+            return UpdateTimed(s, now, end, shaking, maxFactor);
+        }
 
         // Advance to this input event before changing the target. A second
         // shake during the return keeps both the current size and velocity.
@@ -2149,7 +2185,7 @@ class ShakeGesture {
                 if (until - m_last >= (ULONGLONG)s.growDuration) {
                     m_zoom = {target, 0};
                 } else {
-                    Advance(target, until - m_frame, s.growDuration, maxFactor, s.magneticShake);
+                    Advance(target, until - m_frame, s.growDuration, maxFactor, magnetic);
                 }
             }
             if (now > end) {
@@ -2157,7 +2193,7 @@ class ShakeGesture {
                     m_zoom = {1, 0};
                     m_last = 0;
                 } else {
-                    Advance(1, now - std::max(m_frame, end), s.shrinkDuration, maxFactor, s.magneticShake);
+                    Advance(1, now - std::max(m_frame, end), s.shrinkDuration, maxFactor, magnetic);
                 }
             }
         }
@@ -2175,13 +2211,68 @@ class ShakeGesture {
         if (m_zoom.x > maxFactor) {
             m_zoom = {maxFactor, 0};
         }
-        return m_zoom.x;
+        return {m_zoom.x};
     }
 
    private:
     float Target(const Settings& s, float maxFactor) const {
         float extra = s.keepGrowing * std::log2(1 + (m_last - m_start) / 1000.0f);
         return std::min(maxFactor, s.shakeScale * (1 + extra));
+    }
+
+    ShakePose UpdateTimed(const Settings& s, ULONGLONG now, ULONGLONG end,
+                          bool shaking, float maxFactor) {
+        if (m_last && now > end) {
+            ShakePose pose = Animate(s.shakeAnimation, {Target(s, maxFactor)}, 1,
+                                     now - end, s.shrinkDuration);
+            if (!shaking) {
+                if (now - end >= (ULONGLONG)s.shrinkDuration) {
+                    m_last = 0;
+                }
+                return pose;
+            }
+            // Resume from the exact pose reached on the way back.
+            m_initial = pose;
+            m_start = now;
+        } else if (!m_last) {
+            m_initial = {};
+            m_start = now;
+        }
+        if (shaking) {
+            m_last = now;
+        }
+        m_initial.scale = std::min(m_initial.scale, maxFactor);
+        return Animate(s.shakeAnimation, m_initial, Target(s, maxFactor),
+                       now - m_start, s.growDuration);
+    }
+
+    static ShakePose Animate(ShakeAnimation animation, ShakePose from, float target,
+                             ULONGLONG elapsed, int duration) {
+        if (elapsed >= (ULONGLONG)duration) {
+            return {target};
+        }
+
+        float t = (float)elapsed / duration;
+        float progress = SmoothStep(0, 1, t);
+        float stretch = 0, angle = 0;
+        if (animation == ShakeAnimation::Pulse) {
+            // Two beats, each with a soft stop, inside the chosen size limit.
+            progress = 0.90f * SmoothStep(0, 0.31f, t) -
+                       0.35f * SmoothStep(0.31f, 0.56f, t) +
+                       0.45f * SmoothStep(0.56f, 1, t);
+        } else if (animation == ShakeAnimation::Jelly || animation == ShakeAnimation::Twist) {
+            float direction = std::clamp(target - from.scale, -1.0f, 1.0f);
+            float envelope = 4 * progress * (1 - progress);
+            if (animation == ShakeAnimation::Jelly) {
+                stretch = -0.30f * direction * envelope * std::sin(2 * kPi * t);
+                progress = 1 - (1 - progress) * (1 - progress);
+            } else {
+                angle = -0.65f * direction * envelope;
+            }
+        }
+        return {std::lerp(from.scale, target, progress),
+                from.stretch * (1 - progress) + stretch,
+                from.angle * (1 - progress) + angle};
     }
 
     void Advance(float target, ULONGLONG elapsed, int duration, float maxFactor, bool magnetic) {
@@ -2234,10 +2325,11 @@ class ShakeGesture {
     std::deque<Sample> m_samples;
     ULONGLONG m_start = 0, m_last = 0, m_frame = 0;
     Spring m_zoom{1, 0};
+    ShakePose m_initial;
 };
 
 struct GlassMotion {
-    float shake = 1;
+    ShakePose shake;
     Spring size;               // Pixels per shape unit.
     Spring stretchA, stretchB; // Stretch as a traceless symmetric matrix.
     Spring press;
@@ -2295,12 +2387,12 @@ struct GlassMotion {
     }
 
     float Scale() const {
-        float enlarged = std::min(size.x * shake, 640.0f);
+        float enlarged = std::min(size.x * shake.scale, 640.0f);
         return std::max(enlarged * (1 - 0.13f * press.x), 4.0f);
     }
 
     void GetInverse(float m[4]) const {
-        float a = std::clamp(stretchA.x, -0.5f, 0.5f);
+        float a = std::clamp(stretchA.x + shake.stretch, -0.5f, 0.5f);
         float b = std::clamp(stretchB.x, -0.5f, 0.5f);
         float k = 1 / ((1 - a * a - b * b) * Scale());
         m[0] = (1 - a) * k;
@@ -2320,6 +2412,19 @@ static void FillConstants(GlassConstants& c,
     const ShapeInfo& ring = to.busyRadius > 0 ? to : from;
 
     motion.GetInverse(c.inverse);
+    if (motion.shake.angle != 0) {
+        // Pivot at the hotspot. Rotate the sampling frame and the bevel together.
+        float x = std::cos(motion.shake.angle), y = std::sin(motion.shake.angle);
+        c.rotation[0] = c.rotation[3] = x;
+        c.rotation[1] = -y;
+        c.rotation[2] = y;
+        for (int i : {0, 2}) {
+            float a = c.inverse[i], b = c.inverse[i + 1];
+            c.inverse[i] = x * a - y * b;
+            c.inverse[i + 1] = y * a + x * b;
+        }
+        center = {x * center.x - y * center.y, y * center.x + x * center.y};
+    }
     c.scale = motion.Scale();
     c.opacity = motion.opacity;
     // Thin shapes can't bend as much, or they'd show things from outside.
@@ -3398,7 +3503,7 @@ class Overlay {
             moved = false;
         }
 
-        float shake = 1;
+        ShakePose shake;
         if (visible && m_settings.shakeToFind) {
             shake = m_shake.Update(cursor, (ULONGLONG)(time * 1000), m_settings, scale);
         } else {
@@ -3483,7 +3588,7 @@ class Overlay {
             area.bottom += trail.bottom;
             constants.head = 1;
             if (constants.pathCount > 0 && m_settings.hideWhenFast &&
-                !lens && shake == 1) {
+                !lens && shake == ShakePose{}) {
                 // Not completely, so that it can always be seen where it is.
                 constants.head -=
                     0.7f * SmoothStep(m_settings.hideSpeed,
@@ -3508,7 +3613,7 @@ class Overlay {
         }
 
         // Keep the native pointer until the glass has faded in.
-        m_idle = !redraw && !m_blurred && shake == 1 && m_foreignTicks != 1;
+        m_idle = !redraw && !m_blurred && shake == ShakePose{} && m_foreignTicks != 1;
         bool replaceCursor = visible && !lens && m_motion.opacity >= 0.5f;
         if (!replaceCursor) {
             SetVisibility(Visibility::WithCursor);
